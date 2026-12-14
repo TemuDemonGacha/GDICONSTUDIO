@@ -26,7 +26,7 @@ export function createAssetService(opts = {}) {
           const { x, y, w, h } = f.region;
           if (!f.rotated) { ctx.drawImage(this.image, x, y, w, h, dx, dy, w, h); return true; }
           ctx.save();
-          // UNVERIFIED: rotation direction must be confirmed visually in Phase 2.
+          // Direction confirmed visually on rotated text sprites in 2.209 GJ_GameSheet02.
           ctx.translate(dx, dy + f.h);
           ctx.rotate(-Math.PI / 2);
           ctx.drawImage(this.image, x, y, w, h, 0, 0, w, h);

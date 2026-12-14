@@ -22,6 +22,18 @@ const SHEETS_2209 = [
 
 const GDIB_REF = '1dd0dd1919c67f4210ed7170c59b91521a089dc5'; // commit SHA => immutable URLs
 
+// Per-icon files (one png + plist per icon) from gavatar assets/icons, commit df2023c.
+// Highest id observed per gamemode; ids are contiguous from 01. The repo says "2.2" and
+// states no patch number, so 2.2091 equivalence is UNVERIFIED.
+export const ICON_VERSION = '2.2';
+export const ICON_COUNTS = Object.freeze({
+  player: 485, ship: 169, player_ball: 118, bird: 149, dart: 96,
+  robot: 68, spider: 69, swing: 43, jetpack: 8,
+});
+export const iconSheet = (type, id) => `icons/${type}_${String(id).padStart(2, '0')}`;
+const ICON_SHEETS = Object.entries(ICON_COUNTS)
+  .flatMap(([type, n]) => Array.from({ length: n }, (_, i) => iconSheet(type, i + 1)));
+
 export const MANIFEST = Object.freeze({
   schema: 1,
   cacheName: 'gdps-assets-v1',
@@ -56,6 +68,24 @@ export const MANIFEST = Object.freeze({
         note: 'Repo has no LICENSE file. Files are RobTop game assets (copyright RobTop Games). ' +
               'Fetched client-side by the visitor; never bundled or re-hosted by GD Pack Studio.',
         url: 'https://github.com/undefined06855/GDImageBrowser',
+      },
+    },
+
+    'github-gavatar': {
+      label: 'GitHub: Supernova3339/gavatar',
+      priority: 30,
+      enabled: true,
+      urlTemplate: 'https://raw.githubusercontent.com/Supernova3339/gavatar/{ref}/assets/{file}',
+      ref: 'df2023cd6360851b1c2058add6a3cfc4e579e99f',
+      provides: { png: true, plist: true },
+      versions: {
+        [ICON_VERSION]: { sheets: ICON_SHEETS, resolutions: ['sd', 'hd', 'uhd'] },
+      },
+      license: {
+        status: 'unverified',
+        note: 'The repo\'s MIT license covers its code. The icons are RobTop game assets (copyright ' +
+              'RobTop Games). Fetched client-side; never bundled or re-hosted by GD Pack Studio.',
+        url: 'https://github.com/Supernova3339/gavatar',
       },
     },
 

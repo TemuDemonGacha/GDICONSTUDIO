@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GD Pack Studio – Asset check</title>
+<style>
+  :root { --bg:#fff; --fg:#1b1f24; --muted:#5b6570; --line:#d5dae0; --ok:#0a7d3c; --bad:#b3261e; --warn:#8a5a00; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171a; --fg:#e8eaed; --muted:#9aa3ad; --line:#2d333a; --ok:#4cc27d; --bad:#ff8a80; --warn:#e0b04a; } }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:16px/1.45 system-ui, sans-serif; max-width:640px; }
+  h1 { font-size:1.25rem; margin:0 0 4px; }
+  p.sub { color:var(--muted); margin:0 0 16px; }
+  label { display:block; margin:12px 0 4px; font-weight:600; }
+  select, button { font:inherit; padding:10px 12px; min-height:44px; border:1px solid var(--line); border-radius:6px; background:transparent; color:inherit; width:100%; box-sizing:border-box; }
+  button { cursor:pointer; margin-top:12px; font-weight:600; }
+  button:focus-visible, select:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+  .row { display:flex; gap:8px; } .row > * { flex:1; }
+  #out { margin-top:16px; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  ul { padding-left:18px; } li { margin:4px 0; word-break:break-word; }
+  canvas { max-width:100%; height:auto; border:1px solid var(--line); margin-top:8px; background:repeating-conic-gradient(#8883 0 25%, transparent 0 50%) 0 0/16px 16px; }
+  code { font-size:.85em; }
+</style>
+</head>
+<body>
+<h1>Asset loader check</h1>
+<p class="sub">Loads one sprite sheet through the manifest, fallback and cache.</p>
+
+<label for="sheet">Sheet</label><select id="sheet"></select>
+<div class="row">
+  <div><label for="ver">Version</label><select id="ver"></select></div>
+  <div><label for="res">Resolution</label><select id="res"></select></div>
+</div>
+<button id="go">Load sheet</button>
+<div class="row">
+  <button id="stats">Cache size</button>
+  <button id="clear">Clear cache</button>
+</div>
+<div id="out" aria-live="polite"></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
