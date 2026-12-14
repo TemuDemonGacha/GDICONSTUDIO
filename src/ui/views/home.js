@@ -18,14 +18,16 @@ export function homeView({ store, open }) {
           ? h('a', { class: 'btn primary', href: `#/editor/${last.id}` }, 'Continue editing')
           : h('a', { class: 'btn primary', href: '#/library' }, 'Choose an icon'),
         h('a', { class: 'btn', href: '#/library' }, last ? 'New project' : 'Browse the library'))),
-    h('div', { class: 'stage-icon' }, thumb(...show, `${categoryOf(show[0]).label} ${show[1]}`)));
+    h('div', { class: 'stage-icon' }, last?.preview
+      ? h('span', { class: 'thumb' }, h('img', { src: last.preview, alt: last.name }))
+      : thumb(...show, `${categoryOf(show[0]).label} ${show[1]}`)));
 
   const recent = h('section', { 'aria-labelledby': 'recent-h' },
     h('h2', { id: 'recent-h' }, 'Recent projects'),
     projects.length
       ? h('ul', { class: 'projects' }, projects.slice(0, 8).map((p) => h('li', {},
         h('a', { href: `#/editor/${p.id}` },
-          thumb(p.type, p.icon),
+          p.preview ? h('span', { class: 'thumb' }, h('img', { src: p.preview, alt: '' })) : thumb(p.type, p.icon),
           h('span', {}, h('strong', {}, p.name),
             h('small', {}, `${categoryOf(p.type)?.label} ${p.icon}, ${ago(p.updatedAt)}`))),
         h('button', { class: 'btn quiet', 'aria-label': `Delete ${p.name}`,

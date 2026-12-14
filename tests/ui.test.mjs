@@ -31,3 +31,28 @@ assert.doesNotThrow(() => store.list());
 // blocked storage: no crash, reports unsaved
 assert.equal(createProjectStore(null).create({ type: 'player', icon: 1, name: 'x' }).saved, false);
 console.log('ui tests passed');
+
+// sheet + zip + fill
+const { trimBox, packRects, plistText } = await import('../src/ui/sheet.js');
+const { makeZip, crc32 } = await import('../src/ui/zip.js');
+const { floodFill } = await import('../src/ui/paint.js');
+const { parseSheetPlist } = await import('../src/assets/plist.js');
+const px = new Uint8ClampedArray(4 * 4 * 4); px[(1 * 4 + 2) * 4 + 3] = 255;
+assert.deepEqual(trimBox(px, 4, 4), { x: 2, y: 1, w: 1, h: 1 });
+assert.equal(trimBox(new Uint8ClampedArray(16), 2, 2), null);
+const rects = [{ w: 10, h: 5 }, { w: 40, h: 40 }, { w: 7, h: 30 }];
+const pk = packRects(rects);
+pk.places.forEach((a, i) => {
+  assert.ok(a.x + rects[i].w <= pk.width && a.y + rects[i].h <= pk.height);
+  pk.places.forEach((b, j) => i < j && assert.ok(a.x + rects[i].w <= b.x || b.x + rects[j].w <= a.x || a.y + rects[i].h <= b.y || b.y + rects[j].h <= a.y));
+});
+const back = parseSheetPlist(plistText([{ name: 'a_001.png', x: 2, y: 2, w: 10, h: 5, ox: -1.5, oy: 2, sw: 13, sh: 9 }],
+  { width: 20, height: 9, textureName: 'icons/a.png' }));
+assert.deepEqual(back.frames.get('a_001.png').offset, { x: -1.5, y: 2 });
+assert.equal(back.meta.width, 20);
+assert.equal(crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
+assert.ok(makeZip([{ name: 'a', data: new Uint8Array([1]) }]).length > 22);
+const d = new Uint8ClampedArray(3 * 1 * 4); d[7] = 255;           // solid pixel in the middle
+assert.ok(floodFill(d, 3, 1, 0, 0, [255, 0, 0]));
+assert.deepEqual([d[0], d[3], d[11]], [255, 255, 0]);             // does not leak past it
+console.log('editor tests passed');

@@ -7,7 +7,7 @@
 <title>GD Pack Studio</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap">
-<link rel="stylesheet" href="./styles/app.css">
+<link rel="stylesheet" href="./styles/app.css?v=3">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -19,6 +19,37 @@
   <a class="aux" href="./assets.html">Asset check</a>
 </nav>
 <main id="main" tabindex="-1"><noscript>GD Pack Studio needs JavaScript.</noscript></main>
-<script type="module" src="./src/ui/app.js"></script>
+<script>
+// Say what broke instead of showing an empty page.
+addEventListener('error', (e) => {
+  const main = document.getElementById('main');
+  if (main.childElementCount > 1) return;
+  main.textContent = 'The app could not start: ' + (e.message || 'a file failed to load') + '. Reload the page.';
+}, true);
+</script>
+<script type="importmap">
+{ "imports": {
+  "./src/ui/paint.js": "./src/ui/paint.js?v=3",
+  "./src/ui/sheet.js": "./src/ui/sheet.js?v=3",
+  "./src/ui/workspace.js": "./src/ui/workspace.js?v=3",
+  "./src/ui/zip.js": "./src/ui/zip.js?v=3",
+  "./src/assets/atlas.js": "./src/assets/atlas.js?v=3",
+  "./src/assets/cache.js": "./src/assets/cache.js?v=3",
+  "./src/assets/errors.js": "./src/assets/errors.js?v=3",
+  "./src/assets/index.js": "./src/assets/index.js?v=3",
+  "./src/assets/loader.js": "./src/assets/loader.js?v=3",
+  "./src/assets/manifest.js": "./src/assets/manifest.js?v=3",
+  "./src/assets/plist.js": "./src/assets/plist.js?v=3",
+  "./src/ui/app.js": "./src/ui/app.js?v=3",
+  "./src/ui/dom.js": "./src/ui/dom.js?v=3",
+  "./src/ui/icons.js": "./src/ui/icons.js?v=3",
+  "./src/ui/projects.js": "./src/ui/projects.js?v=3",
+  "./src/ui/thumb.js": "./src/ui/thumb.js?v=3",
+  "./src/ui/views/editor.js": "./src/ui/views/editor.js?v=3",
+  "./src/ui/views/home.js": "./src/ui/views/home.js?v=3",
+  "./src/ui/views/library.js": "./src/ui/views/library.js?v=3"
+} }
+</script>
+<script type="module" src="./src/ui/app.js?v=3"></script>
 </body>
 </html>
