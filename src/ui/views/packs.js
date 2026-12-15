@@ -2,7 +2,7 @@ import { h } from '../dom.js';
 import { makeZip, readZip } from '../zip.js';
 import { parseHex, toHex } from '../../sprites/color.js';
 import {
-  addPngFrame, applyPackRecolors, createPackFiles, inspectTexturePack, openPackAtlas, openPackFrame,
+  addPngFrame, applyPackBrightness, applyPackRecolors, createPackFiles, inspectTexturePack, openPackAtlas, openPackFrame,
   packAtlases, savePackPalette, savePackRecolors,
 } from '../texture-packs.js';
 
@@ -178,6 +178,10 @@ export function packView({ packStore, spriteStore, args, open }) {
   const pngFile = h('input', { type: 'file', accept: 'image/png,.png', 'aria-label': 'PNG sprite to add', onchange: addFrame });
   const newColorName = h('input', { type: 'text', maxlength: 40, placeholder: 'Ocean blue', 'aria-label': 'New palette colour name' });
   const newColorFields = colorInputs('New palette colour', '#35a7ff', () => {});
+  const packBrightnessValue = h('output', {}, '100%');
+  const packBrightnessInput = h('input', { type: 'range', min: 0, max: 200, value: 100,
+    'aria-label': 'Texture Pack global brightness',
+    oninput: (event) => { packBrightnessValue.textContent = `${event.target.value}%`; } });
 
   function persistPalette(next) {
     const revision = ++paletteRevision;
@@ -303,6 +307,20 @@ export function packView({ packStore, spriteStore, args, open }) {
         : 'No PNG pixels matched these colour rules.';
     } catch (error) {
       status.textContent = `Could not recolour Texture Pack: ${error.message}`;
+    }
+  }
+
+  async function applyGlobalBrightness() {
+    if (!pack) return;
+    status.textContent = `Applying ${packBrightnessInput.value}% brightness to pack PNGs…`;
+    try {
+      const result = await applyPackBrightness(packStore, pack.meta.id, Number(packBrightnessInput.value));
+      pack = await packStore.load(pack.meta.id);
+      status.textContent = result.changedFiles
+        ? `Adjusted ${result.changedPixels} pixels across ${result.changedFiles} PNG file(s); transparency and PLIST files were preserved.`
+        : 'Brightness made no pixel changes.';
+    } catch (error) {
+      status.textContent = `Could not adjust Texture Pack brightness: ${error.message}`;
     }
   }
 
@@ -467,6 +485,11 @@ export function packView({ packStore, spriteStore, args, open }) {
       h('button', { class: 'btn', onclick: addRecolor }, 'Add colour rule'),
       h('button', { class: 'btn primary', onclick: applyRecolors }, 'Apply recolours to pack')),
     recolorList);
+  const brightnessSection = h('section', { class: 'panel pack-palette' },
+    h('h2', {}, 'Global brightness'),
+    h('p', { class: 'note' }, 'Scale RGB brightness across every PNG in this pack without changing transparency or PLIST geometry.'),
+    h('label', { class: 'size' }, 'Brightness', packBrightnessInput, packBrightnessValue),
+    h('button', { class: 'btn', onclick: applyGlobalBrightness }, 'Apply brightness to pack'));
   const frameSection = h('section', { class: 'panel' },
     h('h2', {}, 'Sprites'), h('div', { class: 'jump' }, h('label', { for: 'pack-filter' }, 'Filter'), filter),
     list, more);
@@ -474,5 +497,5 @@ export function packView({ packStore, spriteStore, args, open }) {
   load();
   return h('div', { class: 'view packs' },
     h('header', { class: 'toolbar' }, h('h1', {}, 'Texture Pack'), exportButton, h('a', { class: 'btn', href: '#/packs' }, 'All packs')),
-    details, addForm, paletteSection, recolorSection, atlasSection, frameSection, status);
+    details, addForm, paletteSection, recolorSection, brightnessSection, atlasSection, frameSection, status);
 }

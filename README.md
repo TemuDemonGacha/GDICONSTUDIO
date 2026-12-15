@@ -24,7 +24,8 @@ variants, so the same recolour is retained in UHD, HD and SD assets. In the pixe
 Replace colour tool recolours matching visible pixels while preserving their alpha, and Brightness
 can be applied to a selected area or the entire sheet. Each pack can also save custom named HEX/RGB
 paint swatches for repeat use. Pack projects also support saved HEX/RGB recolour rules that apply
-to every PNG resource in one operation; they preserve alpha and leave PLIST and other files intact.
+to every PNG resource in one operation; global brightness can also be adjusted across the pack.
+Both operations preserve alpha and leave PLIST and other files intact.
 
 Icons come from Supernova3339/gavatar (labelled 2.2; patch number not stated).
 Game assets are copyright RobTop Games and are fetched by the visitor's browser, not stored in this repo.

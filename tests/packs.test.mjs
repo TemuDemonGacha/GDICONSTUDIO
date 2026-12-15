@@ -7,7 +7,7 @@ import { createPackStore, memoryPackBackendForTests } from '../src/ui/pack-store
 import { plistText } from '../src/ui/sheet.js';
 import { crc32, makeZip, readZip } from '../src/ui/zip.js';
 import {
-  addPngFrame, applyPackRecolors, createPackFiles, extractFrame, inspectTexturePack, openPackAtlas,
+  addPngFrame, applyPackBrightness, applyPackRecolors, createPackFiles, extractFrame, inspectTexturePack, openPackAtlas,
   packAtlases, savePackPalette, savePackRecolors, updatePackAtlas, updatePackFrame,
 } from '../src/ui/texture-packs.js';
 
@@ -121,6 +121,23 @@ await assert.rejects(() => savePackRecolors(packs, saved.meta.id, [
   { name: 'Duplicate', from: '#123456', to: '#abcdef' },
   { name: 'duplicate', from: '#654321', to: '#fedcba' },
 ]), /already contains/);
+const brightnessPacks = createPackStore(memoryPackBackendForTests());
+const brightnessBitmap = createBitmap(2, 1);
+setPixel(brightnessBitmap, 0, 0, [40, 80, 120, 128]);
+const brightnessPlist = new TextEncoder().encode('untouched plist');
+const brightnessPack = await brightnessPacks.save({
+  meta: { name: 'Brightness', packId: 'test.brightness' },
+  files: [
+    { name: 'sheet.png', data: await encodePng(brightnessBitmap) },
+    { name: 'sheet.plist', data: brightnessPlist },
+  ],
+});
+assert.deepEqual(await applyPackBrightness(brightnessPacks, brightnessPack.meta.id, 150),
+  { changedFiles: 1, changedPixels: 1 });
+const brightenedPack = await brightnessPacks.load(brightnessPack.meta.id);
+assert.deepEqual(getPixel(await decodePng(brightenedPack.files[0].data), 0, 0), [60, 120, 180, 128]);
+assert.deepEqual(brightenedPack.files[1].data, brightnessPlist);
+await assert.rejects(() => applyPackBrightness(brightnessPacks, brightnessPack.meta.id, 201), /between 0 and 200/);
 assert.deepEqual(packAtlases({ files, frames: details.frames }), [{
   atlasPath: sheetName, plistPath: plistName, width: 0, height: 0, frameCount: 1,
 }]);

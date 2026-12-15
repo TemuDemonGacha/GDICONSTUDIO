@@ -1,5 +1,5 @@
 import { parseSheetPlist } from '../assets/plist.js';
-import { createBitmap, replaceRgbColors } from '../sprites/bitmap.js';
+import { adjustBrightness, createBitmap, replaceRgbColors } from '../sprites/bitmap.js';
 import { parseHex, toHex } from '../sprites/color.js';
 import { decodePng, encodePng } from '../sprites/png.js';
 import { plistText } from './sheet.js';
@@ -163,6 +163,33 @@ export async function applyPackRecolors(packStore, packId, mappings) {
     changedPixels += count;
   }
   if (changedFiles) await packStore.save({ ...pack, files, recolors: normalized });
+  return { changedFiles, changedPixels };
+}
+
+export async function applyPackBrightness(packStore, packId, percent) {
+  const pack = await packStore.load(packId);
+  if (!pack) throw new Error('This Texture Pack is not saved in this browser.');
+  if (!Number.isFinite(percent) || percent < 0 || percent > 200) {
+    throw new Error('Brightness must be between 0 and 200 percent.');
+  }
+  let changedFiles = 0, changedPixels = 0;
+  const files = [];
+  for (const file of pack.files) {
+    if (!/\.png$/i.test(file.name)) {
+      files.push(file);
+      continue;
+    }
+    const bitmap = await decodePng(file.data);
+    const count = adjustBrightness(bitmap, percent);
+    if (!count) {
+      files.push(file);
+      continue;
+    }
+    files.push({ ...file, data: await encodePng(bitmap) });
+    changedFiles++;
+    changedPixels += count;
+  }
+  if (changedFiles) await packStore.save({ ...pack, files });
   return { changedFiles, changedPixels };
 }
 
