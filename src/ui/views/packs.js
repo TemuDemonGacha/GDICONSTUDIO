@@ -1,6 +1,6 @@
 import { h } from '../dom.js';
 import { makeZip, readZip } from '../zip.js';
-import { addPngFrame, createPackFiles, inspectTexturePack, openPackFrame } from '../texture-packs.js';
+import { addPngFrame, createPackFiles, inspectTexturePack, openPackAtlas, openPackFrame, packAtlases } from '../texture-packs.js';
 
 const encoder = new TextEncoder();
 
@@ -24,7 +24,8 @@ export function packsView({ packStore, spriteStore, open }) {
           name: details.name, packId: details.packId, author: details.author,
           manifestPath: details.manifestPath, root: details.root, warnings: details.warnings,
         },
-        files: details.files, frames: details.frames, root: details.root, manifestPath: details.manifestPath,
+        files: details.files, frames: details.frames, atlases: details.atlases,
+        root: details.root, manifestPath: details.manifestPath,
       });
       status.textContent = `Imported ${details.name}: ${details.frames.length} sprite frames.`;
       open(`#/pack/${saved.meta.id}`);
@@ -120,6 +121,7 @@ export function packView({ packStore, spriteStore, args, open }) {
   const filter = h('input', { type: 'search', placeholder: 'Filter frame names', 'aria-label': 'Filter sprite frames',
     oninput: (event) => { filterText = event.target.value.trim().toLowerCase(); shown = 0; renderFrames(); } });
   const list = h('ul', { class: 'sprite-list pack-frames', 'aria-label': 'Texture Pack sprite frames' });
+  const atlasList = h('ul', { class: 'sprite-list pack-atlases', 'aria-label': 'Texture Pack spritesheets' });
   const more = h('button', { class: 'btn', onclick: () => { shown += PAGE; renderFrames(); } }, 'Show more');
   const frameName = h('input', { type: 'text', maxlength: 120, placeholder: 'player_01_001.png', 'aria-label': 'Sprite frame filename' });
   const pngFile = h('input', { type: 'file', accept: 'image/png,.png', 'aria-label': 'PNG sprite to add', onchange: addFrame });
@@ -148,6 +150,21 @@ export function packView({ packStore, spriteStore, args, open }) {
     if (!matches.length) list.replaceChildren(h('li', { class: 'empty' }, 'No matching frames in this pack.'));
   }
 
+  function renderAtlases() {
+    if (!pack) return;
+    atlasList.replaceChildren(...packAtlases(pack).map((atlas) => h('li', { class: 'sprite-row' },
+      h('span', { class: 'sprite-meta' }, h('strong', {}, atlas.atlasPath),
+        h('small', {}, `${atlas.width && atlas.height ? `${atlas.width} × ${atlas.height} px · ` : ''}${atlas.frameCount} frames · ${atlas.plistPath}`)),
+      h('button', { class: 'btn', onclick: async () => {
+        try {
+          const sheet = await openPackAtlas(packStore, spriteStore, pack.meta.id, atlas.atlasPath);
+          open(`#/sprite/${sheet.id}`);
+        } catch (error) {
+          status.textContent = `Could not open spritesheet ${atlas.atlasPath}: ${error.message}`;
+        }
+      } }, 'Draw on spritesheet'))));
+  }
+
   async function addFrame() {
     const file = pngFile.files?.[0];
     if (!file || !pack) return;
@@ -160,6 +177,7 @@ export function packView({ packStore, spriteStore, args, open }) {
       filter.value = '';
       filterText = '';
       shown = 0;
+      renderAtlases();
       renderFrames();
       status.textContent = `Added ${safeName} to the pack.`;
     } catch (error) {
@@ -220,6 +238,7 @@ export function packView({ packStore, spriteStore, args, open }) {
       name.onchange = saveManifest;
       packId.onchange = saveManifest;
       author.onchange = saveManifest;
+      renderAtlases();
       renderFrames();
       status.textContent = `${pack.meta.frameCount} sprites · ${pack.files.length} files in the pack.`;
       if (pack.meta.warnings?.length) status.textContent += ` ${pack.meta.warnings.length} plist/atlas warning(s).`;
@@ -235,6 +254,7 @@ export function packView({ packStore, spriteStore, args, open }) {
     h('button', { class: 'btn', onclick: saveManifest }, 'Save details'));
   const addForm = h('section', { class: 'panel' }, h('h2', {}, 'Add a PNG sprite'),
     h('div', { class: 'pack-add' }, frameName, pngFile));
+  const atlasSection = h('section', { class: 'panel' }, h('h2', {}, 'Spritesheets'), atlasList);
   const frameSection = h('section', { class: 'panel' },
     h('h2', {}, 'Sprites'), h('div', { class: 'jump' }, h('label', { for: 'pack-filter' }, 'Filter'), filter),
     list, more);
@@ -242,5 +262,5 @@ export function packView({ packStore, spriteStore, args, open }) {
   load();
   return h('div', { class: 'view packs' },
     h('header', { class: 'toolbar' }, h('h1', {}, 'Texture Pack'), exportButton, h('a', { class: 'btn', href: '#/packs' }, 'All packs')),
-    details, addForm, frameSection, status);
+    details, addForm, atlasSection, frameSection, status);
 }

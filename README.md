@@ -16,8 +16,10 @@ The icon editor also accepts HEX and RGB values for its game-colour layers and s
 combinations with the project.
 The **Packs** section imports ZIPs containing `pack.json` and PNG/PLIST sprite atlases, or creates
 a new Texture Loader pack. Editing an atlas frame writes its pixels back to each matching
-resolution while keeping the original PLIST geometry and untouched files. Export rebuilds a
-compatible ZIP with the edited PNGs and original pack metadata.
+resolution while keeping the original PLIST geometry and untouched files. The full PNG
+spritesheets can also be opened in the pixel editor and saved back to the pack; the editor keeps
+sheet dimensions fixed so the PLIST remains compatible. Export rebuilds a compatible ZIP with the
+edited PNGs and original pack metadata.
 
 Icons come from Supernova3339/gavatar (labelled 2.2; patch number not stated).
 Game assets are copyright RobTop Games and are fetched by the visitor's browser, not stored in this repo.

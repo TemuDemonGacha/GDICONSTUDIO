@@ -2,10 +2,14 @@ import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import { createBitmap, getPixel, setPixel } from '../src/sprites/bitmap.js';
 import { decodePng, encodePng } from '../src/sprites/png.js';
+import { createSpriteStore, memoryBackend } from '../src/sprites/store.js';
 import { createPackStore, memoryPackBackendForTests } from '../src/ui/pack-store.js';
 import { plistText } from '../src/ui/sheet.js';
 import { crc32, makeZip, readZip } from '../src/ui/zip.js';
-import { addPngFrame, createPackFiles, extractFrame, inspectTexturePack, updatePackFrame } from '../src/ui/texture-packs.js';
+import {
+  addPngFrame, createPackFiles, extractFrame, inspectTexturePack, openPackAtlas,
+  packAtlases, updatePackAtlas, updatePackFrame,
+} from '../src/ui/texture-packs.js';
 
 function deflatedZip(name, data) {
   const enc = new TextEncoder(), path = enc.encode(name), compressed = deflateRawSync(data), crc = crc32(data);
@@ -57,6 +61,9 @@ const files = [
 ];
 const details = inspectTexturePack(files);
 assert.deepEqual([details.name, details.packId, details.frames.length], ['Demo', 'test.demo', 1]);
+assert.deepEqual(details.atlases, [{
+  atlasPath: sheetName, plistPath: plistName, width: 5, height: 5, frameCount: 1,
+}]);
 assert.deepEqual(extractFrame(atlas, details.frames[0].variants[0]).data, original.data);
 
 const rotatedAtlas = createBitmap(5, 5);
@@ -82,9 +89,34 @@ let now = 0;
 const packs = createPackStore(memoryPackBackendForTests(), () => ++now);
 const saved = await packs.save({
   meta: { name: details.name, packId: details.packId, manifestPath: 'pack.json', root: '' },
-  files, frames: details.frames, root: '', manifestPath: 'pack.json',
+  files, frames: details.frames, atlases: details.atlases, root: '', manifestPath: 'pack.json',
 });
 assert.equal((await packs.list())[0].id, saved.meta.id);
+assert.deepEqual(packAtlases({ files, frames: details.frames }), [{
+  atlasPath: sheetName, plistPath: plistName, width: 0, height: 0, frameCount: 1,
+}]);
+const sprites = createSpriteStore(memoryBackend());
+const openedSheet = await openPackAtlas(packs, sprites, saved.meta.id, sheetName);
+assert.deepEqual([openedSheet.source.kind, openedSheet.source.atlasPath], ['texture-pack-atlas', sheetName]);
+assert.deepEqual([openedSheet.w, openedSheet.h], [5, 5]);
+assert.equal((await openPackAtlas(packs, sprites, saved.meta.id, sheetName)).id, openedSheet.id);
+
+const sheetEdit = await decodePng((await sprites.load(openedSheet.id)).bytes);
+setPixel(sheetEdit, 4, 4, [240, 10, 80, 190]);
+await updatePackAtlas(packs, openedSheet.source, sheetEdit);
+const directEdit = await packs.load(saved.meta.id);
+const directAtlas = await decodePng(directEdit.files.find((f) => f.name === sheetName).data);
+assert.deepEqual(getPixel(directAtlas, 4, 4), [240, 10, 80, 190]);
+const reopenedSheet = await openPackAtlas(packs, sprites, saved.meta.id, sheetName);
+assert.equal(reopenedSheet.id, openedSheet.id);
+assert.deepEqual(getPixel(await decodePng((await sprites.load(reopenedSheet.id)).bytes), 4, 4), [240, 10, 80, 190]);
+assert.deepEqual(directEdit.files.find((f) => f.name === plistName).data, plist);
+assert.deepEqual(directEdit.files.find((f) => f.name === 'pack.json').data, packJson);
+await assert.rejects(() => updatePackAtlas(packs, openedSheet.source, createBitmap(1, 1)), /dimensions must stay unchanged/);
+const exportedSheetZip = await readZip(makeZip(directEdit.files));
+assert.deepEqual((await decodePng(exportedSheetZip.find((f) => f.name === sheetName).data)).data, sheetEdit.data);
+assert.deepEqual(exportedSheetZip.find((f) => f.name === plistName).data, plist);
+
 const edited = createBitmap(2, 2);
 setPixel(edited, 1, 1, [255, 255, 0, 128]);
 await updatePackFrame(packs, { packId: saved.meta.id, variants: details.frames[0].variants }, edited);

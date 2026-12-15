@@ -4,7 +4,7 @@ import { parseHex, toHex } from '../../sprites/color.js';
 import { decodePng, encodePng } from '../../sprites/png.js';
 import { createHistory } from '../../sprites/history.js';
 import { clampPan, createViewport, fitView, panBy, toImage, zoomAt } from '../../sprites/viewport.js';
-import { updatePackFrame } from '../texture-packs.js';
+import { updatePackAtlas, updatePackFrame } from '../texture-packs.js';
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
@@ -135,11 +135,20 @@ export function spriteEditorView({ spriteStore, packStore, args, open }) {
             if (revision === saveRevision) status.textContent = `Sprite saved, but Texture Pack update failed: ${error.message}`;
             return;
           }
+        } else if (record.source?.kind === 'texture-pack-atlas') {
+          try {
+            await updatePackAtlas(packStore, record.source, snapshot);
+          } catch (error) {
+            if (revision === saveRevision) status.textContent = `Sprite saved, but spritesheet update failed: ${error.message}`;
+            return;
+          }
         }
         if (revision === saveRevision) {
           meta = saved;
           status.textContent = record.source?.kind === 'texture-pack-frame'
             ? `Saved ${meta.name} and updated its Texture Pack.`
+            : record.source?.kind === 'texture-pack-atlas'
+              ? `Saved ${meta.name} and updated the Texture Pack spritesheet.`
             : `Saved ${meta.name} · ${meta.w} × ${meta.h} px.`;
         }
       } catch (error) {
@@ -289,10 +298,11 @@ export function spriteEditorView({ spriteStore, packStore, args, open }) {
       meta = record.meta;
       bitmap = await decodePng(record.bytes);
       nameInput.value = meta.name;
-      if (meta.source?.kind === 'texture-pack-frame') {
+      if (meta.source?.kind === 'texture-pack-frame' || meta.source?.kind === 'texture-pack-atlas') {
         backLink.href = `#/pack/${meta.source.packId}`;
         backLink.textContent = 'Back to Texture Pack';
       }
+      if (meta.source?.kind === 'texture-pack-atlas') saveButton.textContent = 'Save spritesheet';
       fit();
       status.textContent = `${meta.w} × ${meta.h} px.`;
       nameInput.onchange = () => { meta.name = nameInput.value.trim() || 'Untitled sprite'; save(); };

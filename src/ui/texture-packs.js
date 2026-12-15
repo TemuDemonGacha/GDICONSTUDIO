@@ -28,6 +28,7 @@ export function inspectTexturePack(files) {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error('pack.json must contain a JSON object.');
   const root = directory(manifests[0].name);
   const frames = new Map();
+  const atlases = new Map();
   const warnings = [];
   for (const plistFile of normalized.filter((file) => /\.plist$/i.test(file.name))) {
     let atlas;
@@ -42,6 +43,12 @@ export function inspectTexturePack(files) {
       || normalized.find((file) => /\.png$/i.test(file.name)
         && withoutExtension(file.name) === withoutExtension(plistFile.name));
     if (!texture) { warnings.push(`${plistFile.name}: matching PNG atlas not found.`); continue; }
+    if (!atlases.has(texture.name)) {
+      atlases.set(texture.name, {
+        atlasPath: texture.name, plistPath: plistFile.name,
+        width: atlas.meta.width, height: atlas.meta.height, frameCount: 0,
+      });
+    }
     for (const frame of atlas.frames.values()) {
       if (![frame.x, frame.y, frame.w, frame.h, frame.region.w, frame.region.h].every(Number.isFinite)
         || frame.w < 1 || frame.h < 1) continue;
@@ -50,6 +57,7 @@ export function inspectTexturePack(files) {
         x: frame.region.x, y: frame.region.y, regionW: frame.region.w, regionH: frame.region.h,
         width: frame.w, height: frame.h, rotated: frame.rotated,
       };
+      atlases.get(texture.name).frameCount++;
       if (!frames.has(frame.name)) frames.set(frame.name, []);
       frames.get(frame.name).push(variant);
     }
@@ -62,9 +70,27 @@ export function inspectTexturePack(files) {
     manifestPath: manifests[0].name,
     root,
     files: normalized,
+    atlases: [...atlases.values()],
     frames: [...frames].map(([name, variants]) => ({ name, variants })),
     warnings,
   };
+}
+
+export function packAtlases(pack) {
+  if (pack.atlases?.length) return pack.atlases;
+  const atlases = new Map();
+  for (const frame of pack.frames || []) {
+    for (const variant of frame.variants || []) {
+      if (!atlases.has(variant.atlasPath)) {
+        atlases.set(variant.atlasPath, {
+          atlasPath: variant.atlasPath, plistPath: variant.plistPath,
+          width: 0, height: 0, frameCount: 0,
+        });
+      }
+      atlases.get(variant.atlasPath).frameCount++;
+    }
+  }
+  return [...atlases.values()];
 }
 
 export function extractFrame(atlas, variant) {
@@ -121,6 +147,21 @@ export async function openPackFrame(packStore, spriteStore, packId, frameName) {
   });
 }
 
+export async function openPackAtlas(packStore, spriteStore, packId, atlasPath) {
+  const pack = await packStore.load(packId);
+  if (!pack) throw new Error('This Texture Pack is not saved in this browser.');
+  const source = { kind: 'texture-pack-atlas', packId, atlasPath };
+  const existing = (await spriteStore.list()).find((sprite) =>
+    sprite.source?.kind === source.kind && sprite.source.packId === packId && sprite.source.atlasPath === atlasPath);
+  const atlasFile = pack.files.find((file) => file.name === atlasPath);
+  if (!atlasFile) throw new Error(`Atlas ${atlasPath} is missing from this Texture Pack.`);
+  const bitmap = await decodePng(atlasFile.data);
+  return spriteStore.save({
+    ...(existing ? { id: existing.id } : {}),
+    name: atlasPath, w: bitmap.w, h: bitmap.h, bytes: await encodePng(bitmap), source,
+  });
+}
+
 /** Write an edited frame back into every resolution of its original atlas, leaving PLIST layout intact. */
 export async function updatePackFrame(packStore, source, bitmap) {
   const pack = await packStore.load(source.packId);
@@ -136,6 +177,22 @@ export async function updatePackFrame(packStore, source, bitmap) {
   await packStore.save({ ...pack, files });
 }
 
+/** Replace an atlas PNG directly; its matching PLIST and all other pack resources remain untouched. */
+export async function updatePackAtlas(packStore, source, bitmap) {
+  const pack = await packStore.load(source.packId);
+  if (!pack) throw new Error('The source Texture Pack for this spritesheet is missing.');
+  const index = pack.files.findIndex((file) => file.name === source.atlasPath);
+  if (index < 0) throw new Error(`Atlas ${source.atlasPath} is missing from this Texture Pack.`);
+  const original = await decodePng(pack.files[index].data);
+  if (bitmap.w !== original.w || bitmap.h !== original.h) {
+    throw new Error('Spritesheet dimensions must stay unchanged so its PLIST remains compatible.');
+  }
+  const png = await encodePng(bitmap);
+  const files = pack.files.map((file, i) => i === index
+    ? { ...file, data: png } : file);
+  await packStore.save({ ...pack, files });
+}
+
 export async function addPngFrame(packStore, packId, frameName, pngBytes) {
   const pack = await packStore.load(packId);
   if (!pack) throw new Error('This Texture Pack is not saved in this browser.');
@@ -146,7 +203,7 @@ export async function addPngFrame(packStore, packId, frameName, pngBytes) {
   if (pack.frames.some((frame) => frame.name === name)) throw new Error(`The Texture Pack already contains ${name}.`);
   const bitmap = await decodePng(pngBytes);
   const stem = name.replace(/\.png$/i, '').replace(/[^\w.-]+/g, '-');
-  const files = [...pack.files], variants = [];
+  const files = [...pack.files], variants = [], atlases = packAtlases(pack);
   for (const [suffix, scale] of [['-uhd', 1], ['-hd', 0.5], ['', 0.25]]) {
     const width = Math.max(1, Math.round(bitmap.w * scale));
     const height = Math.max(1, Math.round(bitmap.h * scale));
@@ -162,9 +219,10 @@ export async function addPngFrame(packStore, packId, frameName, pngBytes) {
       }], { width, height, textureName: atlasPath })) });
     variants.push({ atlasPath, plistPath, frameName: name, x: 0, y: 0, regionW: width, regionH: height,
       width, height, rotated: false });
+    atlases.push({ atlasPath, plistPath, width, height, frameCount: 1 });
   }
   const frames = [...pack.frames, { name, variants }];
-  await packStore.save({ ...pack, files, frames });
+  await packStore.save({ ...pack, files, frames, atlases });
   return { name, variants };
 }
 
