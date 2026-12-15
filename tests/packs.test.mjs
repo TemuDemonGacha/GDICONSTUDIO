@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import { deflateRawSync } from 'node:zlib';
+import { createBitmap, getPixel, setPixel } from '../src/sprites/bitmap.js';
+import { decodePng, encodePng } from '../src/sprites/png.js';
+import { createPackStore, memoryPackBackendForTests } from '../src/ui/pack-store.js';
+import { plistText } from '../src/ui/sheet.js';
+import { crc32, makeZip, readZip } from '../src/ui/zip.js';
+import { addPngFrame, createPackFiles, extractFrame, inspectTexturePack, updatePackFrame } from '../src/ui/texture-packs.js';
+
+function deflatedZip(name, data) {
+  const enc = new TextEncoder(), path = enc.encode(name), compressed = deflateRawSync(data), crc = crc32(data);
+  const localSize = 30 + path.length + compressed.length, centralSize = 46 + path.length;
+  const out = new Uint8Array(localSize + centralSize + 22), v = new DataView(out.buffer);
+  v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true); v.setUint16(6, 0x0800, true);
+  v.setUint16(8, 8, true); v.setUint32(14, crc, true); v.setUint32(18, compressed.length, true);
+  v.setUint32(22, data.length, true); v.setUint16(26, path.length, true); out.set(path, 30);
+  out.set(compressed, 30 + path.length);
+  let c = localSize;
+  v.setUint32(c, 0x02014b50, true); v.setUint16(c + 4, 20, true); v.setUint16(c + 6, 20, true);
+  v.setUint16(c + 8, 0x0800, true); v.setUint16(c + 10, 8, true); v.setUint32(c + 16, crc, true);
+  v.setUint32(c + 20, compressed.length, true); v.setUint32(c + 24, data.length, true);
+  v.setUint16(c + 28, path.length, true); v.setUint32(c + 42, 0, true); out.set(path, c + 46);
+  c += centralSize;
+  v.setUint32(c, 0x06054b50, true); v.setUint16(c + 8, 1, true); v.setUint16(c + 10, 1, true);
+  v.setUint32(c + 12, centralSize, true); v.setUint32(c + 16, localSize, true);
+  return out;
+}
+
+const original = createBitmap(2, 2);
+setPixel(original, 0, 0, [255, 0, 0, 255]);
+setPixel(original, 1, 0, [0, 255, 0, 255]);
+setPixel(original, 0, 1, [0, 0, 255, 255]);
+const originalPng = await encodePng(original);
+const inflated = await readZip(deflatedZip('one.txt', new TextEncoder().encode('deflate works')));
+assert.equal(new TextDecoder().decode(inflated[0].data), 'deflate works');
+assert.deepEqual((await readZip(makeZip([{ name: 'one.txt', data: new TextEncoder().encode('stored') }]))).map((f) => f.name), ['one.txt']);
+
+const atlas = createBitmap(5, 5);
+setPixel(atlas, 0, 0, [9, 8, 7, 255]);
+for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) {
+  const i = (y * 2 + x) * 4;
+  atlas.data.set(original.data.subarray(i, i + 4), ((y + 1) * 5 + x + 1) * 4);
+}
+const atlasBytes = await encodePng(atlas);
+const sheetName = 'icons/demo-uhd.png';
+const plistName = 'icons/demo-uhd.plist';
+const packJson = new TextEncoder().encode(JSON.stringify({
+  textureldr: '1.11.0', name: 'Demo', id: 'test.demo', author: 'Tester',
+}));
+const plist = new TextEncoder().encode(plistText([
+  { name: 'sprite.png', x: 1, y: 1, w: 2, h: 2, ox: 0, oy: 0, sw: 2, sh: 2 },
+], { width: 5, height: 5, textureName: sheetName }));
+const files = [
+  { name: 'pack.json', data: packJson },
+  { name: sheetName, data: atlasBytes },
+  { name: plistName, data: plist },
+];
+const details = inspectTexturePack(files);
+assert.deepEqual([details.name, details.packId, details.frames.length], ['Demo', 'test.demo', 1]);
+assert.deepEqual(extractFrame(atlas, details.frames[0].variants[0]).data, original.data);
+
+const rotatedAtlas = createBitmap(5, 5);
+for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) {
+  const sx = 1 + 1 - y, sy = 1 + x;
+  rotatedAtlas.data.set(original.data.subarray((y * 2 + x) * 4, (y * 2 + x + 1) * 4), (sy * 5 + sx) * 4);
+}
+const rotated = { x: 1, y: 1, regionW: 2, regionH: 2, width: 2, height: 2, rotated: true,
+  frameName: 'rotated.png', atlasPath: 'rotated.png' };
+assert.deepEqual(extractFrame(rotatedAtlas, rotated).data, original.data);
+const rotatedEdit = createBitmap(2, 2);
+setPixel(rotatedEdit, 0, 0, [80, 90, 100, 255]);
+const rotatedFiles = [{ name: 'rotated.png', data: await encodePng(rotatedAtlas) }];
+const rotatedPacks = createPackStore(memoryPackBackendForTests());
+const rotatedPack = await rotatedPacks.save({
+  meta: { name: 'Rotated', packId: 'test.rotated' }, files: rotatedFiles, frames: [], root: '',
+});
+await updatePackFrame(rotatedPacks, { packId: rotatedPack.meta.id, variants: [rotated] }, rotatedEdit);
+const rotatedResult = await decodePng((await rotatedPacks.load(rotatedPack.meta.id)).files[0].data);
+assert.deepEqual(extractFrame(rotatedResult, rotated).data, rotatedEdit.data);
+
+let now = 0;
+const packs = createPackStore(memoryPackBackendForTests(), () => ++now);
+const saved = await packs.save({
+  meta: { name: details.name, packId: details.packId, manifestPath: 'pack.json', root: '' },
+  files, frames: details.frames, root: '', manifestPath: 'pack.json',
+});
+assert.equal((await packs.list())[0].id, saved.meta.id);
+const edited = createBitmap(2, 2);
+setPixel(edited, 1, 1, [255, 255, 0, 128]);
+await updatePackFrame(packs, { packId: saved.meta.id, variants: details.frames[0].variants }, edited);
+const updated = await packs.load(saved.meta.id);
+const updatedAtlas = await decodePng(updated.files.find((f) => f.name === sheetName).data);
+assert.deepEqual(getPixel(updatedAtlas, 0, 0), [9, 8, 7, 255]);
+assert.deepEqual(getPixel(updatedAtlas, 2, 2), [255, 255, 0, 128]);
+assert.deepEqual(updated.files.find((f) => f.name === plistName).data, plist);
+
+const added = await addPngFrame(packs, saved.meta.id, 'new_sprite.png', originalPng);
+assert.equal(added.name, 'new_sprite.png');
+assert.equal(added.variants.length, 3);
+const withNewSprite = await packs.load(saved.meta.id);
+const reindexed = inspectTexturePack(withNewSprite.files);
+const addedFrame = reindexed.frames.find((frame) => frame.name === 'new_sprite.png');
+assert.equal(addedFrame.variants.length, 3);
+assert.deepEqual(addedFrame.variants.map((variant) => [variant.width, variant.height]), [[2, 2], [1, 1], [1, 1]]);
+const recoloured = createBitmap(2, 2);
+for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) setPixel(recoloured, x, y, [9, 20, 30, 255]);
+await updatePackFrame(packs, { packId: saved.meta.id, variants: addedFrame.variants }, recoloured);
+const exported = await packs.load(saved.meta.id);
+for (const variant of addedFrame.variants) {
+  const image = await decodePng(exported.files.find((file) => file.name === variant.atlasPath).data);
+  assert.deepEqual(getPixel(image, 0, 0), [9, 20, 30, 255]);
+  assert.deepEqual([image.w, image.h], [variant.width, variant.height]);
+}
+assert.equal(JSON.parse(new TextDecoder().decode(createPackFiles({
+  name: 'Blank', id: 'test.blank', author: 'Builder',
+})[0].data)).id, 'test.blank');
+
+await assert.rejects(() => readZip(makeZip([{ name: '../unsafe', data: new Uint8Array([1]) }])).then(inspectTexturePack),
+  /Unsafe path/);
+console.log('texture pack tests passed');

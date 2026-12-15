@@ -5,10 +5,22 @@ GD Pack Studio. Plain HTML + ES modules, no build step.
 - `index.html` — the app (dashboard, asset library, editor workspace)
 - `assets.html` — the Phase 1 asset loader check
 - `src/assets/` — manifest, loader, cache, plist parser
-- `src/ui/` — interface
+- `src/ui/` — interface, icon editor, sprite editor and Texture Loader pack tools
+- `src/sprites/` — lossless PNG codec, pixel operations, viewport, history and IndexedDB storage
+
+The **Sprites** section imports PNG files or creates transparent canvases. Pencil, eraser, fill,
+eyedropper and rectangular selection operate on pixels; zoom and pan work directly on the canvas.
+Sprites are saved in this browser with IndexedDB and can be exported as PNG. If IndexedDB is
+unavailable, the editor reports that its fallback storage lasts only for the current session.
+The icon editor also accepts HEX and RGB values for its game-colour layers and saves named colour
+combinations with the project.
+The **Packs** section imports ZIPs containing `pack.json` and PNG/PLIST sprite atlases, or creates
+a new Texture Loader pack. Editing an atlas frame writes its pixels back to each matching
+resolution while keeping the original PLIST geometry and untouched files. Export rebuilds a
+compatible ZIP with the edited PNGs and original pack metadata.
 
 Icons come from Supernova3339/gavatar (labelled 2.2; patch number not stated).
 Game assets are copyright RobTop Games and are fetched by the visitor's browser, not stored in this repo.
 
 Run locally: `python3 -m http.server`, then open http://localhost:8000.
-Tests: `node tests/loader.test.mjs && node tests/ui.test.mjs`
+Tests: `node tests/loader.test.mjs && node tests/ui.test.mjs && node tests/sprites.test.mjs && node tests/packs.test.mjs`

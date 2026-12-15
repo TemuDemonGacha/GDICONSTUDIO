@@ -7,7 +7,7 @@
 <title>GD Pack Studio</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap">
-<link rel="stylesheet" href="./styles/app.css?v=3">
+<link rel="stylesheet" href="./styles/app.css?v=5">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -16,6 +16,8 @@
   <a data-route="home" href="#/home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z"/></svg>Home</a>
   <a data-route="library" href="#/library"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>Library</a>
   <a data-route="editor" href="#/editor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16 15 5l4 4L8 20H4z"/></svg>Editor</a>
+  <a data-route="sprites" href="#/sprites"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>Sprites</a>
+  <a data-route="packs" href="#/packs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM7 9h10v2H7zm0 4h7v2H7z"/></svg>Packs</a>
   <a class="aux" href="./assets.html">Asset check</a>
 </nav>
 <main id="main" tabindex="-1"><noscript>GD Pack Studio needs JavaScript.</noscript></main>
@@ -29,27 +31,32 @@ addEventListener('error', (e) => {
 </script>
 <script type="importmap">
 { "imports": {
-  "./src/ui/paint.js": "./src/ui/paint.js?v=3",
-  "./src/ui/sheet.js": "./src/ui/sheet.js?v=3",
-  "./src/ui/workspace.js": "./src/ui/workspace.js?v=3",
-  "./src/ui/zip.js": "./src/ui/zip.js?v=3",
-  "./src/assets/atlas.js": "./src/assets/atlas.js?v=3",
-  "./src/assets/cache.js": "./src/assets/cache.js?v=3",
-  "./src/assets/errors.js": "./src/assets/errors.js?v=3",
-  "./src/assets/index.js": "./src/assets/index.js?v=3",
-  "./src/assets/loader.js": "./src/assets/loader.js?v=3",
-  "./src/assets/manifest.js": "./src/assets/manifest.js?v=3",
-  "./src/assets/plist.js": "./src/assets/plist.js?v=3",
-  "./src/ui/app.js": "./src/ui/app.js?v=3",
-  "./src/ui/dom.js": "./src/ui/dom.js?v=3",
-  "./src/ui/icons.js": "./src/ui/icons.js?v=3",
-  "./src/ui/projects.js": "./src/ui/projects.js?v=3",
-  "./src/ui/thumb.js": "./src/ui/thumb.js?v=3",
-  "./src/ui/views/editor.js": "./src/ui/views/editor.js?v=3",
-  "./src/ui/views/home.js": "./src/ui/views/home.js?v=3",
-  "./src/ui/views/library.js": "./src/ui/views/library.js?v=3"
+  "./src/ui/paint.js": "./src/ui/paint.js?v=4",
+  "./src/ui/sheet.js": "./src/ui/sheet.js?v=4",
+  "./src/ui/workspace.js": "./src/ui/workspace.js?v=4",
+  "./src/ui/zip.js": "./src/ui/zip.js?v=6",
+  "./src/assets/atlas.js": "./src/assets/atlas.js?v=4",
+  "./src/assets/cache.js": "./src/assets/cache.js?v=4",
+  "./src/assets/errors.js": "./src/assets/errors.js?v=4",
+  "./src/assets/index.js": "./src/assets/index.js?v=4",
+  "./src/assets/loader.js": "./src/assets/loader.js?v=4",
+  "./src/assets/manifest.js": "./src/assets/manifest.js?v=4",
+  "./src/assets/plist.js": "./src/assets/plist.js?v=4",
+  "./src/ui/app.js": "./src/ui/app.js?v=5",
+  "./src/ui/dom.js": "./src/ui/dom.js?v=4",
+  "./src/ui/icons.js": "./src/ui/icons.js?v=4",
+  "./src/ui/projects.js": "./src/ui/projects.js?v=4",
+  "./src/ui/thumb.js": "./src/ui/thumb.js?v=4",
+  "./src/ui/views/editor.js": "./src/ui/views/editor.js?v=5",
+  "./src/ui/views/home.js": "./src/ui/views/home.js?v=4",
+  "./src/ui/views/library.js": "./src/ui/views/library.js?v=4",
+  "./src/ui/views/sprites.js": "./src/ui/views/sprites.js?v=5",
+  "./src/ui/views/sprite-editor.js": "./src/ui/views/sprite-editor.js?v=5",
+  "./src/ui/pack-store.js": "./src/ui/pack-store.js?v=5",
+  "./src/ui/texture-packs.js": "./src/ui/texture-packs.js?v=6",
+  "./src/ui/views/packs.js": "./src/ui/views/packs.js?v=6"
 } }
 </script>
-<script type="module" src="./src/ui/app.js?v=3"></script>
+<script type="module" src="./src/ui/app.js?v=5"></script>
 </body>
 </html>

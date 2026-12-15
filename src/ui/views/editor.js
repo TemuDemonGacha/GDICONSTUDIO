@@ -4,6 +4,7 @@ import { categoryOf, validIcon, loadIcon } from '../icons.js';
 import { allowRetry } from '../thumb.js';
 import { createWorkspace, render, buildPack, canvas as newCanvas, DEFAULT_COLORS } from '../workspace.js';
 import { stroke, floodFill } from '../paint.js';
+import { clamp, parseHex, toHex } from '../../sprites/color.js';
 
 export function editorView({ store, args, open }) {
   const project = (args[0] && store.get(args[0])) || (!args[0] && store.list()[0]) || null;
@@ -133,9 +134,82 @@ export function editorView({ store, args, open }) {
     h('button', { class: 'btn', onclick: () => { zoom = 0; layout(); } }, 'Fit'));
   function step(k) { zoom = Math.min(8, Math.max(0.25, (view_.clientWidth / view_.width || 1) * k)); layout(); }
 
+  const colorFields = new Map();
   const colorRow = h('div', { class: 'parts' }, [['primary', 'Colour 1'], ['secondary', 'Colour 2'], ['glow', 'Glow']].map(([key, text]) =>
-    h('label', { class: 'colour' }, h('input', { type: 'color', value: colors[key],
-      oninput: (e) => { colors[key] = e.target.value; draw(); }, onchange: () => ws && save() }), text)));
+    colorField(key, text)));
+
+  function syncColorField(key) {
+    const field = colorFields.get(key);
+    if (!field) return;
+    const rgb = parseHex(colors[key]) || parseHex(DEFAULT_COLORS[key]);
+    field.picker.value = toHex(rgb, false);
+    field.hex.value = colors[key];
+    field.rgb.forEach((input, i) => { input.value = String(rgb[i]); });
+  }
+  function setColor(key, value) {
+    colors[key] = value;
+    syncColorField(key);
+    draw();
+  }
+  function colorField(key, text) {
+    const initial = parseHex(colors[key]) || parseHex(DEFAULT_COLORS[key]);
+    const picker = h('input', { type: 'color', value: colors[key], 'aria-label': `${text} colour`,
+      oninput: (e) => setColor(key, e.target.value), onchange: () => ws && save() });
+    const hex = h('input', { type: 'text', value: colors[key], maxlength: 9, 'aria-label': `${text} HEX colour`,
+      onchange: (e) => {
+        const parsed = parseHex(e.target.value);
+        if (!parsed) {
+          e.target.value = colors[key];
+          status.textContent = `Enter a valid HEX value for ${text}.`;
+          return;
+        }
+        setColor(key, toHex(parsed, false));
+        if (ws) save();
+      } });
+    const rgb = ['R', 'G', 'B'].map((channel, i) => h('label', { class: 'pack-rgb-channel' }, channel,
+      h('input', { type: 'number', min: 0, max: 255, value: initial[i],
+        'aria-label': `${text} ${channel} value`, onchange: (e) => {
+          const value = Number(e.target.value);
+          if (!Number.isInteger(value) || value < 0 || value > 255) {
+            syncColorField(key);
+            return;
+          }
+          const next = parseHex(colors[key]);
+          next[i] = value;
+          setColor(key, toHex(next, false));
+          if (ws) save();
+        } })));
+    colorFields.set(key, { picker, hex, rgb: rgb.map((field) => field.lastChild) });
+    return h('div', { class: 'pack-colour' }, h('label', { class: 'colour' }, picker, text), hex, rgb);
+  }
+
+  const palettes = Array.isArray(project.palettes) ? project.palettes.filter((p) => p?.name && p.colors) : [];
+  const paletteSelect = h('select', { 'aria-label': 'Saved colour combinations', onchange: () => {
+    if (paletteSelect.value === '') return;
+    const palette = palettes[Number(paletteSelect.value)];
+    if (!palette) return;
+    Object.assign(colors, palette.colors);
+    for (const key of colorFields.keys()) syncColorField(key);
+    draw();
+    save();
+    status.textContent = `Applied "${palette.name}".`;
+  } }, h('option', { value: '' }, 'Saved combinations'));
+  const refreshPalettes = () => paletteSelect.replaceChildren(
+    h('option', { value: '' }, 'Saved combinations'),
+    ...palettes.map((palette, i) => h('option', { value: i }, palette.name)));
+  const savePalette = h('button', { class: 'btn', onclick: () => {
+    const paletteName = prompt('Name this colour combination:')?.trim();
+    if (!paletteName) return;
+    palettes.push({ name: paletteName.slice(0, 40), colors: { ...colors } });
+    if (!store.update(project.id, { palettes })) {
+      palettes.pop();
+      status.textContent = 'Could not save this combination in browser storage.';
+      return;
+    }
+    refreshPalettes();
+    status.textContent = `Saved "${paletteName}".`;
+  } }, 'Save combination');
+  refreshPalettes();
 
   const showPart = () => {
     const layers = current().layers;
@@ -197,6 +271,7 @@ export function editorView({ store, args, open }) {
     h('section', { class: 'panel layers-panel' }, h('h2', {}, 'Layers'),
       h('p', { class: 'note' }, 'The dot picks the layer you draw on. The box shows or hides it.'), layerList),
     h('section', { class: 'panel details' }, h('h2', {}, 'Preview colours'), colorRow,
+      h('div', { class: 'parts palette-controls' }, paletteSelect, savePalette),
       h('p', { class: 'note' }, 'In the game, your own colours are used. Paint white on Colour 1 or 2 to take that colour; paint on Detail to keep yours.'),
       h('p', { class: 'note' }, `The .zip replaces ${label} when applied in Texture Loader.`)));
 
