@@ -137,6 +137,25 @@ export async function savePackRecolors(packStore, packId, mappings) {
   return packStore.save({ ...pack, recolors: normalizeRecolorMappings(mappings) });
 }
 
+export async function previewPackAtlas(packStore, packId, atlasPath, mappings = [], brightness = 100) {
+  const pack = await packStore.load(packId);
+  if (!pack) throw new Error('This Texture Pack is not saved in this browser.');
+  const file = pack.files.find((entry) => entry.name === atlasPath);
+  if (!file || !/\.png$/i.test(file.name)) throw new Error(`PNG atlas ${atlasPath} was not found in this Texture Pack.`);
+  if (!Array.isArray(mappings)) throw new Error('Preview colour rules must be a list.');
+  if (!Number.isFinite(brightness) || brightness < 0 || brightness > 200) {
+    throw new Error('Brightness must be between 0 and 200 percent.');
+  }
+  const normalized = mappings.length ? normalizeRecolorMappings(mappings) : [];
+  const rules = normalized.map(({ from, to, tolerance }) => ({
+    from: parseHex(from), to: parseHex(to), tolerance,
+  }));
+  const bitmap = await decodePng(file.data);
+  if (rules.length) replaceRgbColors(bitmap, rules);
+  adjustBrightness(bitmap, brightness);
+  return encodePng(bitmap);
+}
+
 /** Recolour every PNG resource in a pack; PLIST and other files are preserved byte-for-byte. */
 export async function applyPackRecolors(packStore, packId, mappings) {
   const pack = await packStore.load(packId);

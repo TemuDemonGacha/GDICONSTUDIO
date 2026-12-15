@@ -8,7 +8,7 @@ import { plistText } from '../src/ui/sheet.js';
 import { crc32, makeZip, readZip } from '../src/ui/zip.js';
 import {
   addPngFrame, applyPackBrightness, applyPackRecolors, createPackFiles, extractFrame, inspectTexturePack, openPackAtlas,
-  packAtlases, savePackPalette, savePackRecolors, updatePackAtlas, updatePackFrame,
+  packAtlases, previewPackAtlas, savePackPalette, savePackRecolors, updatePackAtlas, updatePackFrame,
 } from '../src/ui/texture-packs.js';
 
 function deflatedZip(name, data) {
@@ -137,6 +137,12 @@ assert.deepEqual(await applyPackBrightness(brightnessPacks, brightnessPack.meta.
 const brightenedPack = await brightnessPacks.load(brightnessPack.meta.id);
 assert.deepEqual(getPixel(await decodePng(brightenedPack.files[0].data), 0, 0), [60, 120, 180, 128]);
 assert.deepEqual(brightenedPack.files[1].data, brightnessPlist);
+const previewBytes = await previewPackAtlas(brightnessPacks, brightnessPack.meta.id, 'sheet.png', [
+  { name: 'Preview', from: '#3c78b4', to: '#ffffff', tolerance: 0 },
+], 50);
+assert.deepEqual(getPixel(await decodePng(previewBytes), 0, 0), [128, 128, 128, 128]);
+assert.deepEqual(getPixel(await decodePng((await brightnessPacks.load(brightnessPack.meta.id)).files[0].data), 0, 0),
+  [60, 120, 180, 128]);
 await assert.rejects(() => applyPackBrightness(brightnessPacks, brightnessPack.meta.id, 201), /between 0 and 200/);
 assert.deepEqual(packAtlases({ files, frames: details.frames }), [{
   atlasPath: sheetName, plistPath: plistName, width: 0, height: 0, frameCount: 1,
@@ -190,6 +196,28 @@ for (const [path, dimension] of [['menu/GJ_GameSheet03-uhd.png', 4], ['menu/GJ_G
 }
 assert.deepEqual(multiUpdated.files.filter((file) => file.name.endsWith('.plist')).map((file) => file.data),
   multiFiles.filter((file) => file.name.endsWith('.plist')).map((file) => file.data));
+
+const looseResourcePacks = createPackStore(memoryPackBackendForTests());
+const looseResource = await looseResourcePacks.save({
+  meta: { name: 'Loose PNG', packId: 'test.loose-png' },
+  files: [
+    { name: 'pack.json', data: packJson },
+    { name: 'extra/banner.png', data: originalPng },
+    { name: 'extra/readme.txt', data: new TextEncoder().encode('keep me') },
+  ],
+  frames: [], atlases: [],
+});
+const looseSprite = await openPackAtlas(looseResourcePacks, sprites, looseResource.meta.id, 'extra/banner.png');
+const looseEdit = await decodePng((await sprites.load(looseSprite.id)).bytes);
+setPixel(looseEdit, 0, 0, [100, 100, 100, 64]);
+await updatePackAtlas(looseResourcePacks, looseSprite.source, looseEdit);
+const looseRules = [{ name: 'Banner', from: '#646464', to: '#abcdef', tolerance: 0 }];
+assert.deepEqual(await applyPackRecolors(looseResourcePacks, looseResource.meta.id, looseRules),
+  { changedFiles: 1, changedPixels: 1 });
+const looseUpdated = await looseResourcePacks.load(looseResource.meta.id);
+assert.deepEqual(getPixel(await decodePng(looseUpdated.files.find((file) => file.name === 'extra/banner.png').data), 0, 0),
+  [171, 205, 239, 64]);
+assert.equal(new TextDecoder().decode(looseUpdated.files.find((file) => file.name.endsWith('.txt')).data), 'keep me');
 
 const edited = createBitmap(2, 2);
 setPixel(edited, 1, 1, [255, 255, 0, 128]);

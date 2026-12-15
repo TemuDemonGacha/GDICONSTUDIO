@@ -3,7 +3,7 @@ import { makeZip, readZip } from '../zip.js';
 import { parseHex, toHex } from '../../sprites/color.js';
 import {
   addPngFrame, applyPackBrightness, applyPackRecolors, createPackFiles, inspectTexturePack, openPackAtlas, openPackFrame,
-  packAtlases, savePackPalette, savePackRecolors,
+  packAtlases, previewPackAtlas, savePackPalette, savePackRecolors,
 } from '../texture-packs.js';
 
 const encoder = new TextEncoder();
@@ -171,6 +171,7 @@ export function packView({ packStore, spriteStore, args, open }) {
     oninput: (event) => { filterText = event.target.value.trim().toLowerCase(); shown = 0; renderFrames(); } });
   const list = h('ul', { class: 'sprite-list pack-frames', 'aria-label': 'Texture Pack sprite frames' });
   const atlasList = h('ul', { class: 'sprite-list pack-atlases', 'aria-label': 'Texture Pack spritesheets' });
+  const resourceList = h('ul', { class: 'sprite-list pack-resources', 'aria-label': 'All Texture Pack resources' });
   const paletteList = h('ul', { class: 'pack-palette-list', 'aria-label': 'Custom Texture Pack colours' });
   const recolorList = h('ul', { class: 'pack-palette-list', 'aria-label': 'Texture Pack colour replacements' });
   const more = h('button', { class: 'btn', onclick: () => { shown += PAGE; renderFrames(); } }, 'Show more');
@@ -182,6 +183,10 @@ export function packView({ packStore, spriteStore, args, open }) {
   const packBrightnessInput = h('input', { type: 'range', min: 0, max: 200, value: 100,
     'aria-label': 'Texture Pack global brightness',
     oninput: (event) => { packBrightnessValue.textContent = `${event.target.value}%`; } });
+  const previewSheet = h('select', { 'aria-label': 'Preview GameSheet03 or GameSheet04' });
+  const previewImage = h('img', { class: 'pack-atlas-preview', alt: 'Texture Pack menu sheet preview', hidden: true });
+  const previewStatus = h('p', { class: 'note', 'aria-live': 'polite' }, 'Preview GameSheet03 or GameSheet04 from an imported Texture Pack.');
+  let previewUrl = null;
 
   function persistPalette(next) {
     const revision = ++paletteRevision;
@@ -324,6 +329,38 @@ export function packView({ packStore, spriteStore, args, open }) {
     }
   }
 
+  async function showPreview() {
+    if (!pack || !previewSheet.value) return;
+    previewStatus.textContent = 'Rendering preview with current colour rules and brightness…';
+    try {
+      await recolorSaveQueue;
+      const bytes = await previewPackAtlas(packStore, pack.meta.id, previewSheet.value, recolors,
+        Number(packBrightnessInput.value));
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+      previewImage.src = previewUrl;
+      previewImage.hidden = false;
+      previewStatus.textContent = `Preview only: ${previewSheet.value}. Apply the changes to save them in the pack.`;
+    } catch (error) {
+      previewStatus.textContent = `Could not render preview: ${error.message}`;
+    }
+  }
+
+  function renderPreviewOptions() {
+    const sheets = packAtlases(pack).filter((atlas) => /(?:^|\/)GJ_GameSheet0[34](?:-(?:uhd|hd|sd))?\.png$/i.test(atlas.atlasPath));
+    previewSheet.replaceChildren(...sheets.map((atlas) => h('option', { value: atlas.atlasPath }, atlas.atlasPath)));
+    const preferred = sheets.find((atlas) => /GameSheet03/i.test(atlas.atlasPath)) || sheets[0];
+    if (preferred) {
+      previewSheet.value = preferred.atlasPath;
+      previewStatus.textContent = 'Preview applies saved colour rules and the selected brightness without changing pack files.';
+      previewButton.disabled = false;
+    } else {
+      previewStatus.textContent = 'Import a Texture Pack containing GameSheet03 or GameSheet04 to preview menu recolours.';
+      previewButton.disabled = true;
+      previewImage.hidden = true;
+    }
+  }
+
   async function addPaletteColor() {
     const colorName = newColorName.value.trim();
     if (!colorName) { status.textContent = 'Enter a name for this colour.'; return; }
@@ -376,6 +413,35 @@ export function packView({ packStore, spriteStore, args, open }) {
       } }, 'Draw on spritesheet'))));
   }
 
+  function renderResources() {
+    if (!pack) return;
+    resourceList.replaceChildren(...pack.files.map((file) => {
+      const isPng = /\.png$/i.test(file.name);
+      const lowerName = file.name.toLowerCase();
+      return h('li', { class: 'sprite-row' },
+        h('span', { class: 'sprite-meta' }, h('strong', {}, file.name),
+          h('small', {}, `${isPng ? 'PNG image' : lowerName.endsWith('.plist') ? 'PLIST metadata' : lowerName.endsWith('.json') ? 'JSON metadata' : 'Pack resource'} · ${file.data.byteLength.toLocaleString()} bytes`)),
+        isPng
+          ? h('button', { class: 'btn', onclick: async () => {
+            try {
+              const image = await openPackAtlas(packStore, spriteStore, pack.meta.id, file.name);
+              open(`#/sprite/${image.id}`);
+            } catch (error) {
+              status.textContent = `Could not open ${file.name}: ${error.message}`;
+            }
+          } }, 'Edit PNG')
+          : h('button', { class: 'btn quiet', onclick: () => {
+            const type = lowerName.endsWith('.json') ? 'application/json'
+              : lowerName.endsWith('.plist') ? 'application/xml' : 'application/octet-stream';
+            const url = URL.createObjectURL(new Blob([file.data], { type }));
+            const filename = file.name.split('/').at(-1);
+            h('a', { href: url, download: filename }).click();
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
+          } }, 'Download'));
+    }));
+    if (!pack.files.length) resourceList.replaceChildren(h('li', { class: 'empty' }, 'This pack has no resources yet.'));
+  }
+
   async function addFrame() {
     const file = pngFile.files?.[0];
     if (!file || !pack) return;
@@ -389,6 +455,7 @@ export function packView({ packStore, spriteStore, args, open }) {
       filterText = '';
       shown = 0;
       renderAtlases();
+      renderResources();
       renderFrames();
       status.textContent = `Added ${safeName} to the pack.`;
     } catch (error) {
@@ -454,9 +521,11 @@ export function packView({ packStore, spriteStore, args, open }) {
       packId.onchange = saveManifest;
       author.onchange = saveManifest;
       renderAtlases();
+      renderResources();
       renderFrames();
       renderPalette();
       renderRecolors();
+      renderPreviewOptions();
       status.textContent = `${pack.meta.frameCount} sprites · ${pack.files.length} files in the pack.`;
       if (pack.meta.warnings?.length) status.textContent += ` ${pack.meta.warnings.length} plist/atlas warning(s).`;
     } catch (error) {
@@ -472,6 +541,10 @@ export function packView({ packStore, spriteStore, args, open }) {
   const addForm = h('section', { class: 'panel' }, h('h2', {}, 'Add a PNG sprite'),
     h('div', { class: 'pack-add' }, frameName, pngFile));
   const atlasSection = h('section', { class: 'panel' }, h('h2', {}, 'Spritesheets'), atlasList);
+  const resourceSection = h('section', { class: 'panel' },
+    h('h2', {}, 'All pack resources'),
+    h('p', { class: 'note' }, 'Every PNG can be opened and edited here. Pack-wide colour and brightness operations affect all PNGs, including images not indexed by a PLIST; other files are preserved and downloadable.'),
+    resourceList);
   const paletteSection = h('section', { class: 'panel pack-palette' },
     h('h2', {}, 'Custom colours'),
     h('p', { class: 'note' }, 'Create your own named HEX/RGB colours. Select them in the sprite editor to paint and save them into this Texture Pack.'),
@@ -490,6 +563,12 @@ export function packView({ packStore, spriteStore, args, open }) {
     h('p', { class: 'note' }, 'Scale RGB brightness across every PNG in this pack without changing transparency or PLIST geometry.'),
     h('label', { class: 'size' }, 'Brightness', packBrightnessInput, packBrightnessValue),
     h('button', { class: 'btn', onclick: applyGlobalBrightness }, 'Apply brightness to pack'));
+  const previewButton = h('button', { class: 'btn', onclick: showPreview, disabled: true }, 'Preview sheet');
+  const previewSection = h('section', { class: 'panel pack-palette' },
+    h('h2', {}, 'Menu preview'),
+    h('p', { class: 'note' }, 'Preview GameSheet03 or GameSheet04 using your current colour rules and brightness before saving changes.'),
+    h('div', { class: 'parts' }, previewSheet, previewButton),
+    previewImage, previewStatus);
   const frameSection = h('section', { class: 'panel' },
     h('h2', {}, 'Sprites'), h('div', { class: 'jump' }, h('label', { for: 'pack-filter' }, 'Filter'), filter),
     list, more);
@@ -497,5 +576,5 @@ export function packView({ packStore, spriteStore, args, open }) {
   load();
   return h('div', { class: 'view packs' },
     h('header', { class: 'toolbar' }, h('h1', {}, 'Texture Pack'), exportButton, h('a', { class: 'btn', href: '#/packs' }, 'All packs')),
-    details, addForm, paletteSection, recolorSection, brightnessSection, atlasSection, frameSection, status);
+    details, addForm, paletteSection, recolorSection, brightnessSection, previewSection, resourceSection, atlasSection, frameSection, status);
 }

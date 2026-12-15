@@ -25,7 +25,10 @@ Replace colour tool recolours matching visible pixels while preserving their alp
 can be applied to a selected area or the entire sheet. Each pack can also save custom named HEX/RGB
 paint swatches for repeat use. Pack projects also support saved HEX/RGB recolour rules that apply
 to every PNG resource in one operation; global brightness can also be adjusted across the pack.
-Both operations preserve alpha and leave PLIST and other files intact.
+Both operations preserve alpha and leave PLIST and other files intact. Imported packs containing
+GameSheet03 or GameSheet04 can preview the current recolour and brightness settings before applying.
+All imported files are listed in the pack editor: every PNG, including images without a PLIST entry,
+can be opened directly, while PLIST/JSON and other resources remain downloadable and preserved.
 
 Icons come from Supernova3339/gavatar (labelled 2.2; patch number not stated).
 Game assets are copyright RobTop Games and are fetched by the visitor's browser, not stored in this repo.
