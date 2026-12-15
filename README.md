@@ -29,6 +29,8 @@ Both operations preserve alpha and leave PLIST and other files intact. Imported 
 GameSheet03 or GameSheet04 can preview the current recolour and brightness settings before applying.
 All imported files are listed in the pack editor: every PNG, including images without a PLIST entry,
 can be opened directly, while PLIST/JSON and other resources remain downloadable and preserved.
+Menu colour controls prepare a short list of the sheet's most-used visible colours automatically;
+edit only the destination colours, preview the result, then apply it to the pack.
 
 Icons come from Supernova3339/gavatar (labelled 2.2; patch number not stated).
 Game assets are copyright RobTop Games and are fetched by the visitor's browser, not stored in this repo.

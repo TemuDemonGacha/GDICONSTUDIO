@@ -3,7 +3,7 @@ import { makeZip, readZip } from '../zip.js';
 import { parseHex, toHex } from '../../sprites/color.js';
 import {
   addPngFrame, applyPackBrightness, applyPackRecolors, createPackFiles, inspectTexturePack, openPackAtlas, openPackFrame,
-  packAtlases, previewPackAtlas, savePackPalette, savePackRecolors,
+  packAtlases, previewPackAtlas, savePackPalette, savePackRecolors, suggestPackRecolors,
 } from '../texture-packs.js';
 
 const encoder = new TextEncoder();
@@ -182,8 +182,10 @@ export function packView({ packStore, spriteStore, args, open }) {
   const packBrightnessValue = h('output', {}, '100%');
   const packBrightnessInput = h('input', { type: 'range', min: 0, max: 200, value: 100,
     'aria-label': 'Texture Pack global brightness',
-    oninput: (event) => { packBrightnessValue.textContent = `${event.target.value}%`; } });
-  const previewSheet = h('select', { 'aria-label': 'Preview GameSheet03 or GameSheet04' });
+    oninput: (event) => { packBrightnessValue.textContent = `${event.target.value}%`; queuePreview(); } });
+  let previewTimer = 0, previewRequest = 0, detectionRequest = 0;
+  const previewSheet = h('select', { 'aria-label': 'Preview GameSheet03 or GameSheet04',
+    onchange: () => prepareRecolors(true) });
   const previewImage = h('img', { class: 'pack-atlas-preview', alt: 'Texture Pack menu sheet preview', hidden: true });
   const previewStatus = h('p', { class: 'note', 'aria-live': 'polite' }, 'Preview GameSheet03 or GameSheet04 from an imported Texture Pack.');
   let previewUrl = null;
@@ -260,44 +262,51 @@ export function packView({ packStore, spriteStore, args, open }) {
 
   function renderRecolors() {
     recolorList.replaceChildren(...recolors.map((entry, index) => h('li', { class: 'pack-palette-row' },
-      h('input', { type: 'text', value: entry.name, maxlength: 40, 'aria-label': `Name for ${entry.name} replacement`,
-        onchange: (event) => {
-          const next = [...recolors];
-          next[index] = { ...recolors[index], name: event.target.value.trim() };
-          persistRecolors(next);
-        } }),
-      colorInputs(`${entry.name} source`, entry.from, (from) => {
-        const next = [...recolors];
-        next[index] = { ...recolors[index], from };
-        persistRecolors(next);
-      }).element,
-      h('span', { class: 'note' }, 'to'),
+      h('strong', {}, entry.name),
+      h('span', { class: 'recolor-source', title: `Original colour ${entry.from}` },
+        h('span', { class: 'recolor-swatch', style: `background:${entry.from}` }),
+        h('code', {}, entry.from)),
+      h('span', { class: 'note' }, '→'),
       colorInputs(`${entry.name} target`, entry.to, (to) => {
         const next = [...recolors];
         next[index] = { ...recolors[index], to };
         persistRecolors(next);
+        queuePreview();
       }).element,
-      h('label', { class: 'size' }, 'Tolerance',
-        h('input', { type: 'number', min: 0, max: 255, value: entry.tolerance,
-          'aria-label': `${entry.name} colour tolerance`,
-          onchange: (event) => {
-            const next = [...recolors];
-            next[index] = { ...recolors[index], tolerance: Number(event.target.value) };
-            persistRecolors(next);
-          } })),
       h('button', { class: 'btn quiet', 'aria-label': `Remove ${entry.name} replacement`, onclick: () => {
         persistRecolors(recolors.filter((_, i) => i !== index));
         renderRecolors();
       } }, 'Remove'))));
-    if (!recolors.length) recolorList.replaceChildren(h('li', { class: 'empty' }, 'Add a colour rule to recolour matching pixels across every PNG in this pack.'));
+    if (!recolors.length) recolorList.replaceChildren(h('li', { class: 'empty' }, 'Select a sheet and prepare its colours to create the ready-to-edit colour list.'));
   }
 
-  async function addRecolor() {
-    const next = [...recolors, {
-      name: `Colour ${recolors.length + 1}`, from: '#ffffff', to: '#35a7ff', tolerance: 0,
-    }];
-    await persistRecolors(next);
-    renderRecolors();
+  async function prepareRecolors(force = false) {
+    if (!pack || !previewSheet.value || (recolors.length && !force)) return;
+    const request = ++detectionRequest;
+    previewStatus.textContent = 'Detecting the most-used colours in this sheet…';
+    try {
+      const suggestions = await suggestPackRecolors(packStore, pack.meta.id, previewSheet.value);
+      if (request !== detectionRequest) return;
+      if (!suggestions.length) {
+        recolors = [];
+        renderRecolors();
+        previewStatus.textContent = 'This image has no visible colours to prepare.';
+        return;
+      }
+      await persistRecolors(suggestions);
+      if (request !== detectionRequest) return;
+      renderRecolors();
+      previewStatus.textContent = `${suggestions.length} common colours prepared. Change only the destination colours, then preview or apply.`;
+      queuePreview();
+    } catch (error) {
+      if (request === detectionRequest) previewStatus.textContent = `Could not prepare colours: ${error.message}`;
+    }
+  }
+
+  function queuePreview() {
+    clearTimeout(previewTimer);
+    if (!previewSheet.value) return;
+    previewTimer = setTimeout(() => showPreview(), 180);
   }
 
   async function applyRecolors() {
@@ -307,6 +316,8 @@ export function packView({ packStore, spriteStore, args, open }) {
     try {
       const result = await applyPackRecolors(packStore, pack.meta.id, recolors);
       pack = await packStore.load(pack.meta.id);
+      renderResources();
+      renderAtlases();
       status.textContent = result.changedFiles
         ? `Recoloured ${result.changedPixels} pixels across ${result.changedFiles} PNG file(s); PLIST and other files were preserved.`
         : 'No PNG pixels matched these colour rules.';
@@ -321,6 +332,8 @@ export function packView({ packStore, spriteStore, args, open }) {
     try {
       const result = await applyPackBrightness(packStore, pack.meta.id, Number(packBrightnessInput.value));
       pack = await packStore.load(pack.meta.id);
+      renderResources();
+      renderAtlases();
       status.textContent = result.changedFiles
         ? `Adjusted ${result.changedPixels} pixels across ${result.changedFiles} PNG file(s); transparency and PLIST files were preserved.`
         : 'Brightness made no pixel changes.';
@@ -331,31 +344,38 @@ export function packView({ packStore, spriteStore, args, open }) {
 
   async function showPreview() {
     if (!pack || !previewSheet.value) return;
+    const request = ++previewRequest;
     previewStatus.textContent = 'Rendering preview with current colour rules and brightness…';
     try {
       await recolorSaveQueue;
       const bytes = await previewPackAtlas(packStore, pack.meta.id, previewSheet.value, recolors,
         Number(packBrightnessInput.value));
+      if (request !== previewRequest) return;
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       previewUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
       previewImage.src = previewUrl;
       previewImage.hidden = false;
       previewStatus.textContent = `Preview only: ${previewSheet.value}. Apply the changes to save them in the pack.`;
     } catch (error) {
-      previewStatus.textContent = `Could not render preview: ${error.message}`;
+      if (request === previewRequest) previewStatus.textContent = `Could not render preview: ${error.message}`;
     }
   }
 
   function renderPreviewOptions() {
-    const sheets = packAtlases(pack).filter((atlas) => /(?:^|\/)GJ_GameSheet0[34](?:-(?:uhd|hd|sd))?\.png$/i.test(atlas.atlasPath));
-    previewSheet.replaceChildren(...sheets.map((atlas) => h('option', { value: atlas.atlasPath }, atlas.atlasPath)));
-    const preferred = sheets.find((atlas) => /GameSheet03/i.test(atlas.atlasPath)) || sheets[0];
+    const images = pack.files.filter((file) => /\.png$/i.test(file.name));
+    const gameSheets = images.filter((file) => /(?:^|\/)GJ_GameSheet0[34](?:-(?:uhd|hd|sd))?\.png$/i.test(file.name));
+    const choices = gameSheets.length ? gameSheets : images;
+    previewSheet.replaceChildren(...choices.map((file) => h('option', { value: file.name }, file.name)));
+    const preferred = choices.find((file) => /GameSheet03/i.test(file.name))
+      || choices.find((file) => /GameSheet04/i.test(file.name)) || choices[0];
     if (preferred) {
-      previewSheet.value = preferred.atlasPath;
-      previewStatus.textContent = 'Preview applies saved colour rules and the selected brightness without changing pack files.';
+      previewSheet.value = preferred.name;
       previewButton.disabled = false;
+      void prepareRecolors().then(() => {
+        if (recolors.length) queuePreview();
+      });
     } else {
-      previewStatus.textContent = 'Import a Texture Pack containing GameSheet03 or GameSheet04 to preview menu recolours.';
+      previewStatus.textContent = 'Import a pack with PNG images to prepare colours and preview changes.';
       previewButton.disabled = true;
       previewImage.hidden = true;
     }
@@ -456,6 +476,7 @@ export function packView({ packStore, spriteStore, args, open }) {
       shown = 0;
       renderAtlases();
       renderResources();
+      renderPreviewOptions();
       renderFrames();
       status.textContent = `Added ${safeName} to the pack.`;
     } catch (error) {
@@ -553,9 +574,9 @@ export function packView({ packStore, spriteStore, args, open }) {
     paletteList);
   const recolorSection = h('section', { class: 'panel pack-palette' },
     h('h2', {}, 'Menu recolours'),
-    h('p', { class: 'note' }, 'Map original HEX/RGB colours to your own. Applying rules edits matching pixels in every PNG while preserving transparency and leaving PLIST geometry untouched. Rules are saved with this project.'),
+    h('p', { class: 'note' }, 'The common colours are detected and prepared from the selected sheet. Change only each destination colour; the source colours stay fixed.'),
     h('div', { class: 'parts' },
-      h('button', { class: 'btn', onclick: addRecolor }, 'Add colour rule'),
+      h('button', { class: 'btn', onclick: () => prepareRecolors(true) }, 'Prepare colours from sheet'),
       h('button', { class: 'btn primary', onclick: applyRecolors }, 'Apply recolours to pack')),
     recolorList);
   const brightnessSection = h('section', { class: 'panel pack-palette' },
@@ -566,7 +587,7 @@ export function packView({ packStore, spriteStore, args, open }) {
   const previewButton = h('button', { class: 'btn', onclick: showPreview, disabled: true }, 'Preview sheet');
   const previewSection = h('section', { class: 'panel pack-palette' },
     h('h2', {}, 'Menu preview'),
-    h('p', { class: 'note' }, 'Preview GameSheet03 or GameSheet04 using your current colour rules and brightness before saving changes.'),
+    h('p', { class: 'note' }, 'Preview the current PNG using your selected colours and brightness. The preview does not save edits.'),
     h('div', { class: 'parts' }, previewSheet, previewButton),
     previewImage, previewStatus);
   const frameSection = h('section', { class: 'panel' },

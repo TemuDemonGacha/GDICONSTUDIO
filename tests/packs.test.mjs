@@ -8,7 +8,7 @@ import { plistText } from '../src/ui/sheet.js';
 import { crc32, makeZip, readZip } from '../src/ui/zip.js';
 import {
   addPngFrame, applyPackBrightness, applyPackRecolors, createPackFiles, extractFrame, inspectTexturePack, openPackAtlas,
-  packAtlases, previewPackAtlas, savePackPalette, savePackRecolors, updatePackAtlas, updatePackFrame,
+  packAtlases, previewPackAtlas, savePackPalette, savePackRecolors, suggestPackRecolors, updatePackAtlas, updatePackFrame,
 } from '../src/ui/texture-packs.js';
 
 function deflatedZip(name, data) {
@@ -143,6 +143,10 @@ const previewBytes = await previewPackAtlas(brightnessPacks, brightnessPack.meta
 assert.deepEqual(getPixel(await decodePng(previewBytes), 0, 0), [128, 128, 128, 128]);
 assert.deepEqual(getPixel(await decodePng((await brightnessPacks.load(brightnessPack.meta.id)).files[0].data), 0, 0),
   [60, 120, 180, 128]);
+const preparedColors = await suggestPackRecolors(brightnessPacks, brightnessPack.meta.id, 'sheet.png');
+assert.deepEqual(preparedColors, [
+  { name: 'Color 1', from: '#3c78b4', to: '#3c78b4', tolerance: 0, count: 1 },
+]);
 await assert.rejects(() => applyPackBrightness(brightnessPacks, brightnessPack.meta.id, 201), /between 0 and 200/);
 assert.deepEqual(packAtlases({ files, frames: details.frames }), [{
   atlasPath: sheetName, plistPath: plistName, width: 0, height: 0, frameCount: 1,

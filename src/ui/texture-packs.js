@@ -156,6 +156,34 @@ export async function previewPackAtlas(packStore, packId, atlasPath, mappings = 
   return encodePng(bitmap);
 }
 
+export async function suggestPackRecolors(packStore, packId, imagePath, limit = 12) {
+  const pack = await packStore.load(packId);
+  if (!pack) throw new Error('This Texture Pack is not saved in this browser.');
+  const file = pack.files.find((entry) => entry.name === imagePath);
+  if (!file || !/\.png$/i.test(file.name)) throw new Error(`PNG image ${imagePath} was not found in this Texture Pack.`);
+  const maxColors = Math.max(1, Math.min(24, Math.trunc(limit) || 12));
+  const bitmap = await decodePng(file.data);
+  const counts = new Map();
+  for (let i = 0; i < bitmap.data.length; i += 4) {
+    if (!bitmap.data[i + 3]) continue;
+    const key = (bitmap.data[i] << 16) | (bitmap.data[i + 1] << 8) | bitmap.data[i + 2];
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const candidates = [...counts].sort((a, b) => b[1] - a[1]);
+  const selected = [];
+  for (const [key, count] of candidates) {
+    const rgb = [(key >> 16) & 255, (key >> 8) & 255, key & 255];
+    if (selected.some(({ rgb: chosen }) =>
+      Math.max(Math.abs(rgb[0] - chosen[0]), Math.abs(rgb[1] - chosen[1]), Math.abs(rgb[2] - chosen[2])) <= 12)) continue;
+    selected.push({ rgb, count });
+    if (selected.length >= maxColors) break;
+  }
+  return selected.map(({ rgb, count }, index) => {
+    const hex = toHex(rgb, false);
+    return { name: `Color ${index + 1}`, from: hex, to: hex, tolerance: 0, count };
+  });
+}
+
 /** Recolour every PNG resource in a pack; PLIST and other files are preserved byte-for-byte. */
 export async function applyPackRecolors(packStore, packId, mappings) {
   const pack = await packStore.load(packId);
