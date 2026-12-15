@@ -7,8 +7,8 @@ import { createPackStore, memoryPackBackendForTests } from '../src/ui/pack-store
 import { plistText } from '../src/ui/sheet.js';
 import { crc32, makeZip, readZip } from '../src/ui/zip.js';
 import {
-  addPngFrame, createPackFiles, extractFrame, inspectTexturePack, openPackAtlas,
-  packAtlases, savePackPalette, updatePackAtlas, updatePackFrame,
+  addPngFrame, applyPackRecolors, createPackFiles, extractFrame, inspectTexturePack, openPackAtlas,
+  packAtlases, savePackPalette, savePackRecolors, updatePackAtlas, updatePackFrame,
 } from '../src/ui/texture-packs.js';
 
 function deflatedZip(name, data) {
@@ -103,6 +103,24 @@ await assert.rejects(() => savePackPalette(packs, saved.meta.id, [
   { name: 'Same', hex: '#123456' }, { name: 'same', hex: '#abcdef' },
 ]), /already contains/);
 await assert.rejects(() => savePackPalette(packs, saved.meta.id, [{ name: 'Broken', hex: 'nope' }]), /valid HEX/);
+const recolorRules = await savePackRecolors(packs, saved.meta.id, [
+  { name: 'Primary', from: '#ff0000', to: '#00aaff', tolerance: 0 },
+  { name: 'Secondary', from: '#00ff00', to: '#ff8800', tolerance: 2 },
+]);
+assert.deepEqual(recolorRules.recolors, [
+  { name: 'Primary', from: '#ff0000', to: '#00aaff', tolerance: 0 },
+  { name: 'Secondary', from: '#00ff00', to: '#ff8800', tolerance: 2 },
+]);
+const recolorResult = await applyPackRecolors(packs, saved.meta.id, recolorRules.recolors);
+assert.deepEqual(recolorResult, { changedFiles: 1, changedPixels: 2 });
+const recoloredAtlas = await decodePng((await packs.load(saved.meta.id)).files.find((f) => f.name === sheetName).data);
+assert.deepEqual(getPixel(recoloredAtlas, 1, 1), [0, 170, 255, 255]);
+assert.deepEqual(getPixel(recoloredAtlas, 2, 1), [255, 136, 0, 255]);
+assert.deepEqual((await packs.load(saved.meta.id)).files.find((f) => f.name === plistName).data, plist);
+await assert.rejects(() => savePackRecolors(packs, saved.meta.id, [
+  { name: 'Duplicate', from: '#123456', to: '#abcdef' },
+  { name: 'duplicate', from: '#654321', to: '#fedcba' },
+]), /already contains/);
 assert.deepEqual(packAtlases({ files, frames: details.frames }), [{
   atlasPath: sheetName, plistPath: plistName, width: 0, height: 0, frameCount: 1,
 }]);
@@ -127,6 +145,34 @@ await assert.rejects(() => updatePackAtlas(packs, openedSheet.source, createBitm
 const exportedSheetZip = await readZip(makeZip(directEdit.files));
 assert.deepEqual((await decodePng(exportedSheetZip.find((f) => f.name === sheetName).data)).data, sheetEdit.data);
 assert.deepEqual(exportedSheetZip.find((f) => f.name === plistName).data, plist);
+
+const multiPacks = createPackStore(memoryPackBackendForTests());
+const multiFiles = [];
+const multiAtlases = [];
+for (const [suffix, dimensions] of [['-uhd', 4], ['-hd', 2], ['', 1]]) {
+  const atlasPath = `menu/GJ_GameSheet03${suffix}.png`, plistPath = `menu/GJ_GameSheet03${suffix}.plist`;
+  const image = createBitmap(dimensions, dimensions);
+  setPixel(image, dimensions - 1, dimensions - 1, [12, 34, 56, 255]);
+  multiFiles.push({ name: atlasPath, data: await encodePng(image) },
+    { name: plistPath, data: new TextEncoder().encode(`plist-${suffix}`) });
+  multiAtlases.push({ atlasPath, plistPath, width: dimensions, height: dimensions, frameCount: 0 });
+}
+const multiPack = await multiPacks.save({
+  meta: { name: 'Multi Resolution', packId: 'test.multi-resolution' },
+  files: multiFiles, frames: [], atlases: multiAtlases,
+});
+const multiSheet = await openPackAtlas(multiPacks, sprites, multiPack.meta.id, 'menu/GJ_GameSheet03-uhd.png');
+const multiEdit = await decodePng((await sprites.load(multiSheet.id)).bytes);
+setPixel(multiEdit, 0, 0, [230, 40, 60, 128]);
+await updatePackAtlas(multiPacks, multiSheet.source, multiEdit);
+const multiUpdated = await multiPacks.load(multiPack.meta.id);
+for (const [path, dimension] of [['menu/GJ_GameSheet03-uhd.png', 4], ['menu/GJ_GameSheet03-hd.png', 2], ['menu/GJ_GameSheet03.png', 1]]) {
+  const image = await decodePng(multiUpdated.files.find((file) => file.name === path).data);
+  assert.deepEqual(getPixel(image, 0, 0), [230, 40, 60, 128]);
+  assert.deepEqual(getPixel(image, dimension - 1, dimension - 1), dimension > 1 ? [12, 34, 56, 255] : [230, 40, 60, 128]);
+}
+assert.deepEqual(multiUpdated.files.filter((file) => file.name.endsWith('.plist')).map((file) => file.data),
+  multiFiles.filter((file) => file.name.endsWith('.plist')).map((file) => file.data));
 
 const edited = createBitmap(2, 2);
 setPixel(edited, 1, 1, [255, 255, 0, 128]);

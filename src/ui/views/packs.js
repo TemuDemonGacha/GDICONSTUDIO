@@ -2,8 +2,8 @@ import { h } from '../dom.js';
 import { makeZip, readZip } from '../zip.js';
 import { parseHex, toHex } from '../../sprites/color.js';
 import {
-  addPngFrame, createPackFiles, inspectTexturePack, openPackAtlas, openPackFrame,
-  packAtlases, savePackPalette,
+  addPngFrame, applyPackRecolors, createPackFiles, inspectTexturePack, openPackAtlas, openPackFrame,
+  packAtlases, savePackPalette, savePackRecolors,
 } from '../texture-packs.js';
 
 const encoder = new TextEncoder();
@@ -161,6 +161,7 @@ export function packsView({ packStore, spriteStore, open }) {
 export function packView({ packStore, spriteStore, args, open }) {
   let pack = null, shown = 0, filterText = '';
   let palette = [], savedPalette = [], paletteSaveQueue = Promise.resolve(), paletteRevision = 0;
+  let recolors = [], savedRecolors = [], recolorSaveQueue = Promise.resolve(), recolorRevision = 0;
   const PAGE = 80;
   const status = h('p', { class: 'note', 'aria-live': 'polite' }, 'Loading Texture Pack…');
   const name = h('input', { type: 'text', maxlength: 60, 'aria-label': 'Texture Pack name' });
@@ -171,6 +172,7 @@ export function packView({ packStore, spriteStore, args, open }) {
   const list = h('ul', { class: 'sprite-list pack-frames', 'aria-label': 'Texture Pack sprite frames' });
   const atlasList = h('ul', { class: 'sprite-list pack-atlases', 'aria-label': 'Texture Pack spritesheets' });
   const paletteList = h('ul', { class: 'pack-palette-list', 'aria-label': 'Custom Texture Pack colours' });
+  const recolorList = h('ul', { class: 'pack-palette-list', 'aria-label': 'Texture Pack colour replacements' });
   const more = h('button', { class: 'btn', onclick: () => { shown += PAGE; renderFrames(); } }, 'Show more');
   const frameName = h('input', { type: 'text', maxlength: 120, placeholder: 'player_01_001.png', 'aria-label': 'Sprite frame filename' });
   const pngFile = h('input', { type: 'file', accept: 'image/png,.png', 'aria-label': 'PNG sprite to add', onchange: addFrame });
@@ -220,6 +222,88 @@ export function packView({ packStore, spriteStore, args, open }) {
         renderPalette();
       } }, 'Remove'))));
     if (!palette.length) paletteList.replaceChildren(h('li', { class: 'empty' }, 'Add custom colours for this pack. They will be available in the sprite editor.'));
+  }
+
+  function persistRecolors(next) {
+    const revision = ++recolorRevision;
+    const snapshot = next.map((entry) => ({ ...entry }));
+    recolors = snapshot;
+    pack = { ...pack, recolors: snapshot };
+    recolorSaveQueue = recolorSaveQueue.catch(() => {}).then(async () => {
+      try {
+        const saved = await savePackRecolors(packStore, pack.meta.id, snapshot);
+        if (revision === recolorRevision) {
+          pack = saved;
+          savedRecolors = saved.recolors;
+          status.textContent = 'Colour replacement rules saved with this project.';
+        }
+      } catch (error) {
+        if (revision === recolorRevision) {
+          recolors = savedRecolors;
+          pack = { ...pack, recolors: savedRecolors };
+          renderRecolors();
+        }
+        status.textContent = `Could not save colour replacement rules: ${error.message}`;
+      }
+    });
+    return recolorSaveQueue;
+  }
+
+  function renderRecolors() {
+    recolorList.replaceChildren(...recolors.map((entry, index) => h('li', { class: 'pack-palette-row' },
+      h('input', { type: 'text', value: entry.name, maxlength: 40, 'aria-label': `Name for ${entry.name} replacement`,
+        onchange: (event) => {
+          const next = [...recolors];
+          next[index] = { ...recolors[index], name: event.target.value.trim() };
+          persistRecolors(next);
+        } }),
+      colorInputs(`${entry.name} source`, entry.from, (from) => {
+        const next = [...recolors];
+        next[index] = { ...recolors[index], from };
+        persistRecolors(next);
+      }).element,
+      h('span', { class: 'note' }, 'to'),
+      colorInputs(`${entry.name} target`, entry.to, (to) => {
+        const next = [...recolors];
+        next[index] = { ...recolors[index], to };
+        persistRecolors(next);
+      }).element,
+      h('label', { class: 'size' }, 'Tolerance',
+        h('input', { type: 'number', min: 0, max: 255, value: entry.tolerance,
+          'aria-label': `${entry.name} colour tolerance`,
+          onchange: (event) => {
+            const next = [...recolors];
+            next[index] = { ...recolors[index], tolerance: Number(event.target.value) };
+            persistRecolors(next);
+          } })),
+      h('button', { class: 'btn quiet', 'aria-label': `Remove ${entry.name} replacement`, onclick: () => {
+        persistRecolors(recolors.filter((_, i) => i !== index));
+        renderRecolors();
+      } }, 'Remove'))));
+    if (!recolors.length) recolorList.replaceChildren(h('li', { class: 'empty' }, 'Add a colour rule to recolour matching pixels across every PNG in this pack.'));
+  }
+
+  async function addRecolor() {
+    const next = [...recolors, {
+      name: `Colour ${recolors.length + 1}`, from: '#ffffff', to: '#35a7ff', tolerance: 0,
+    }];
+    await persistRecolors(next);
+    renderRecolors();
+  }
+
+  async function applyRecolors() {
+    if (!recolors.length) { status.textContent = 'Add at least one colour replacement rule first.'; return; }
+    await recolorSaveQueue;
+    status.textContent = 'Recolouring PNG files in this Texture Pack…';
+    try {
+      const result = await applyPackRecolors(packStore, pack.meta.id, recolors);
+      pack = await packStore.load(pack.meta.id);
+      status.textContent = result.changedFiles
+        ? `Recoloured ${result.changedPixels} pixels across ${result.changedFiles} PNG file(s); PLIST and other files were preserved.`
+        : 'No PNG pixels matched these colour rules.';
+    } catch (error) {
+      status.textContent = `Could not recolour Texture Pack: ${error.message}`;
+    }
   }
 
   async function addPaletteColor() {
@@ -343,6 +427,8 @@ export function packView({ packStore, spriteStore, args, open }) {
       if (!pack) throw new Error('This Texture Pack project is not saved in this browser.');
       palette = (pack.palette || []).map((entry) => ({ ...entry }));
       savedPalette = palette;
+      recolors = (pack.recolors || []).map((entry) => ({ ...entry }));
+      savedRecolors = recolors;
       name.value = pack.meta.name;
       packId.value = pack.meta.packId;
       author.value = pack.meta.author;
@@ -352,6 +438,7 @@ export function packView({ packStore, spriteStore, args, open }) {
       renderAtlases();
       renderFrames();
       renderPalette();
+      renderRecolors();
       status.textContent = `${pack.meta.frameCount} sprites · ${pack.files.length} files in the pack.`;
       if (pack.meta.warnings?.length) status.textContent += ` ${pack.meta.warnings.length} plist/atlas warning(s).`;
     } catch (error) {
@@ -373,6 +460,13 @@ export function packView({ packStore, spriteStore, args, open }) {
     h('div', { class: 'pack-palette-add' }, newColorName, newColorFields.element,
       h('button', { class: 'btn', onclick: addPaletteColor }, 'Add colour')),
     paletteList);
+  const recolorSection = h('section', { class: 'panel pack-palette' },
+    h('h2', {}, 'Menu recolours'),
+    h('p', { class: 'note' }, 'Map original HEX/RGB colours to your own. Applying rules edits matching pixels in every PNG while preserving transparency and leaving PLIST geometry untouched. Rules are saved with this project.'),
+    h('div', { class: 'parts' },
+      h('button', { class: 'btn', onclick: addRecolor }, 'Add colour rule'),
+      h('button', { class: 'btn primary', onclick: applyRecolors }, 'Apply recolours to pack')),
+    recolorList);
   const frameSection = h('section', { class: 'panel' },
     h('h2', {}, 'Sprites'), h('div', { class: 'jump' }, h('label', { for: 'pack-filter' }, 'Filter'), filter),
     list, more);
@@ -380,5 +474,5 @@ export function packView({ packStore, spriteStore, args, open }) {
   load();
   return h('div', { class: 'view packs' },
     h('header', { class: 'toolbar' }, h('h1', {}, 'Texture Pack'), exportButton, h('a', { class: 'btn', href: '#/packs' }, 'All packs')),
-    details, addForm, paletteSection, atlasSection, frameSection, status);
+    details, addForm, paletteSection, recolorSection, atlasSection, frameSection, status);
 }

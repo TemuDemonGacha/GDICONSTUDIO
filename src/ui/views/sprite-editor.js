@@ -1,16 +1,16 @@
 import { h } from '../dom.js';
-import { cloneBitmap, drawLine, floodFill, getPixel } from '../../sprites/bitmap.js';
+import { adjustBrightness, cloneBitmap, drawLine, floodFill, getPixel, replaceRgbColor } from '../../sprites/bitmap.js';
 import { parseHex, toHex } from '../../sprites/color.js';
 import { decodePng, encodePng } from '../../sprites/png.js';
 import { createHistory } from '../../sprites/history.js';
-import { clampPan, createViewport, fitView, panBy, toImage, zoomAt } from '../../sprites/viewport.js';
+import { clampPan, createViewport, fitView, panBy, zoomAt } from '../../sprites/viewport.js';
 import { updatePackAtlas, updatePackFrame } from '../texture-packs.js';
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
 export function spriteEditorView({ spriteStore, packStore, args, open }) {
   let bitmap = null, meta = null, viewport = createViewport();
-  let tool = 'brush', color = '#ffffff', alpha = 255, size = 1;
+  let tool = 'brush', color = '#ffffff', alpha = 255, size = 1, tolerance = 0, brightness = 100;
   let selection = null, drag = null, beforeStroke = null, lastPoint = null;
   let saveQueue = Promise.resolve(), saveRevision = 0;
   const history = createHistory();
@@ -32,6 +32,21 @@ export function spriteEditorView({ spriteStore, packStore, args, open }) {
     alpha = Number(e.target.value);
     hexInput.value = toHex([...(parseHex(color).slice(0, 3)), alpha], true);
   } });
+  const toleranceInput = h('input', { type: 'range', min: 0, max: 255, value: tolerance, 'aria-label': 'Replace colour tolerance',
+    oninput: (e) => { tolerance = Number(e.target.value); toleranceValue.textContent = String(tolerance); } });
+  const toleranceValue = h('output', {}, String(tolerance));
+  const brightnessValue = h('output', {}, `${brightness}%`);
+  const brightnessInput = h('input', { type: 'range', min: 0, max: 200, value: brightness, 'aria-label': 'Spritesheet brightness',
+    oninput: (e) => { brightness = Number(e.target.value); brightnessValue.textContent = `${brightness}%`; } });
+  const applyBrightness = h('button', { class: 'btn', onclick: () => {
+    if (!bitmap) return;
+    const before = cloneBitmap(bitmap);
+    const changed = adjustBrightness(bitmap, brightness, clip());
+    if (!changed) { status.textContent = 'Brightness made no pixel changes.'; return; }
+    markChanged(before);
+    status.textContent = `Brightness applied to ${changed} pixels.`;
+    save();
+  } }, 'Apply brightness');
   const packPalette = h('div', { class: 'parts sprite-pack-palette', role: 'group', 'aria-label': 'Texture Pack colour palette', hidden: true });
   const undoButton = h('button', { class: 'btn', onclick: () => historyStep('undo') }, 'Undo');
   const redoButton = h('button', { class: 'btn', onclick: () => historyStep('redo') }, 'Redo');
@@ -104,9 +119,11 @@ export function spriteEditorView({ spriteStore, packStore, args, open }) {
   }
 
   function imagePoint(event) {
-    const screen = screenPoint(event);
-    const p = toImage(viewport, screen.x, screen.y);
-    return { x: Math.floor(p.x), y: Math.floor(p.y) };
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: clamp(Math.floor((event.clientX - rect.left) * bitmap.w / rect.width), 0, bitmap.w - 1),
+      y: clamp(Math.floor((event.clientY - rect.top) * bitmap.h / rect.height), 0, bitmap.h - 1),
+    };
   }
 
   function clip() {
@@ -194,6 +211,19 @@ export function spriteEditorView({ spriteStore, packStore, args, open }) {
         setColor(toHex(picked, false));
       }
       return;
+    } else if (tool === 'replace') {
+      const picked = getPixel(bitmap, p.x, p.y);
+      if (!picked) return;
+      const before = cloneBitmap(bitmap);
+      const changed = replaceRgbColor(bitmap, picked, currentColor(), tolerance, clip());
+      if (changed) {
+        markChanged(before);
+        status.textContent = `Recoloured ${changed} pixels; transparency was preserved.`;
+        save();
+      } else {
+        status.textContent = 'No matching pixels to recolour.';
+      }
+      return;
     } else {
       beforeStroke = cloneBitmap(bitmap);
       if (tool === 'fill') {
@@ -257,7 +287,8 @@ export function spriteEditorView({ spriteStore, packStore, args, open }) {
     redraw();
   }, { passive: false });
 
-  const tools = [['brush', 'Pencil'], ['eraser', 'Eraser'], ['fill', 'Fill'], ['select', 'Select'], ['picker', 'Eyedropper'], ['move', 'Pan']]
+  const tools = [['brush', 'Pencil'], ['eraser', 'Eraser'], ['fill', 'Fill'], ['replace', 'Replace colour'],
+    ['select', 'Select'], ['picker', 'Eyedropper'], ['move', 'Pan']]
     .map(([key, label]) => h('button', { class: 'btn', 'aria-pressed': String(tool === key), onclick: (event) => {
       tool = key;
       for (const button of tools) button.setAttribute('aria-pressed', String(button === event.currentTarget));
@@ -284,7 +315,9 @@ export function spriteEditorView({ spriteStore, packStore, args, open }) {
     h('div', { class: 'parts', role: 'group', 'aria-label': 'Sprite tools' }, tools),
     h('div', { class: 'parts sprite-colours' }, h('label', {}, 'Colour', colorInput), hexInput, rgbInputs,
       h('label', {}, 'Opacity', alphaInput),
-      h('label', { class: 'size' }, 'Brush size', h('input', { type: 'range', min: 1, max: 64, value: size, oninput: (e) => { size = Number(e.target.value); } }))),
+      h('label', { class: 'size' }, 'Replace tolerance', toleranceInput, toleranceValue),
+      h('label', { class: 'size' }, 'Brush size', h('input', { type: 'range', min: 1, max: 64, value: size, oninput: (e) => { size = Number(e.target.value); } })),
+      h('label', { class: 'size' }, 'Brightness', brightnessInput, brightnessValue), applyBrightness),
     packPalette,
     h('div', { class: 'parts', role: 'group', 'aria-label': 'Canvas controls' },
       h('button', { class: 'btn', onclick: () => { viewport = zoomAt(viewport, 0.8, area.clientWidth / 2, area.clientHeight / 2); redraw(); } }, '−'),

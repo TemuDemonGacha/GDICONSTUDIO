@@ -1,5 +1,5 @@
 import { parseSheetPlist } from '../assets/plist.js';
-import { createBitmap } from '../sprites/bitmap.js';
+import { createBitmap, replaceRgbColors } from '../sprites/bitmap.js';
 import { parseHex, toHex } from '../sprites/color.js';
 import { decodePng, encodePng } from '../sprites/png.js';
 import { plistText } from './sheet.js';
@@ -112,6 +112,60 @@ export async function savePackPalette(packStore, packId, colors) {
   return packStore.save({ ...pack, palette });
 }
 
+function normalizeRecolorMappings(mappings) {
+  if (!Array.isArray(mappings) || !mappings.length || mappings.length > 64) {
+    throw new Error('Add between 1 and 64 colour replacement rules.');
+  }
+  const names = new Set();
+  return mappings.map((entry) => {
+    const name = String(entry?.name || '').trim().slice(0, 40);
+    const from = parseHex(entry?.from || '');
+    const to = parseHex(entry?.to || '');
+    const tolerance = Number(entry?.tolerance ?? 0);
+    if (!name || !from || !to || !Number.isInteger(tolerance) || tolerance < 0 || tolerance > 255) {
+      throw new Error('Each replacement needs a name, valid HEX colours and tolerance from 0 to 255.');
+    }
+    if (names.has(name.toLowerCase())) throw new Error(`The replacement list already contains "${name}".`);
+    names.add(name.toLowerCase());
+    return { name, from: toHex(from, false), to: toHex(to, false), tolerance };
+  });
+}
+
+export async function savePackRecolors(packStore, packId, mappings) {
+  const pack = await packStore.load(packId);
+  if (!pack) throw new Error('This Texture Pack is not saved in this browser.');
+  return packStore.save({ ...pack, recolors: normalizeRecolorMappings(mappings) });
+}
+
+/** Recolour every PNG resource in a pack; PLIST and other files are preserved byte-for-byte. */
+export async function applyPackRecolors(packStore, packId, mappings) {
+  const pack = await packStore.load(packId);
+  if (!pack) throw new Error('This Texture Pack is not saved in this browser.');
+  const normalized = normalizeRecolorMappings(mappings);
+  const rules = normalized.map(({ from, to, tolerance }) => ({
+    from: parseHex(from), to: parseHex(to), tolerance,
+  }));
+  let changedFiles = 0, changedPixels = 0;
+  const files = [];
+  for (const file of pack.files) {
+    if (!/\.png$/i.test(file.name)) {
+      files.push(file);
+      continue;
+    }
+    const bitmap = await decodePng(file.data);
+    const count = replaceRgbColors(bitmap, rules);
+    if (!count) {
+      files.push(file);
+      continue;
+    }
+    files.push({ ...file, data: await encodePng(bitmap) });
+    changedFiles++;
+    changedPixels += count;
+  }
+  if (changedFiles) await packStore.save({ ...pack, files, recolors: normalized });
+  return { changedFiles, changedPixels };
+}
+
 export function extractFrame(atlas, variant) {
   const { x, y, regionW, regionH, width, height, rotated } = variant;
   if (x < 0 || y < 0 || x + regionW > atlas.w || y + regionH > atlas.h) {
@@ -206,9 +260,36 @@ export async function updatePackAtlas(packStore, source, bitmap) {
   if (bitmap.w !== original.w || bitmap.h !== original.h) {
     throw new Error('Spritesheet dimensions must stay unchanged so its PLIST remains compatible.');
   }
-  const png = await encodePng(bitmap);
-  const files = pack.files.map((file, i) => i === index
-    ? { ...file, data: png } : file);
+  const groupOf = (path) => path.replace(/-(?:uhd|hd|sd)(?=\.png$)/i, '').toLowerCase();
+  const siblings = packAtlases(pack).filter((atlas) => groupOf(atlas.atlasPath) === groupOf(source.atlasPath));
+  if (!siblings.some((atlas) => atlas.atlasPath === source.atlasPath)) {
+    siblings.push({ atlasPath: source.atlasPath });
+  }
+  const files = pack.files.map((file) => ({ ...file }));
+  for (const sibling of siblings) {
+    const siblingIndex = files.findIndex((file) => file.name === sibling.atlasPath);
+    if (siblingIndex < 0) throw new Error(`Atlas ${sibling.atlasPath} is missing from this Texture Pack.`);
+    if (sibling.atlasPath === source.atlasPath) {
+      files[siblingIndex] = { ...files[siblingIndex], data: await encodePng(bitmap) };
+      continue;
+    }
+    const target = await decodePng(files[siblingIndex].data);
+    for (let y = 0; y < original.h; y++) for (let x = 0; x < original.w; x++) {
+      const sourceIndex = (y * original.w + x) * 4;
+      if (original.data[sourceIndex] === bitmap.data[sourceIndex]
+        && original.data[sourceIndex + 1] === bitmap.data[sourceIndex + 1]
+        && original.data[sourceIndex + 2] === bitmap.data[sourceIndex + 2]
+        && original.data[sourceIndex + 3] === bitmap.data[sourceIndex + 3]) continue;
+      const x0 = Math.floor(x * target.w / original.w);
+      const x1 = Math.min(target.w, Math.ceil((x + 1) * target.w / original.w));
+      const y0 = Math.floor(y * target.h / original.h);
+      const y1 = Math.min(target.h, Math.ceil((y + 1) * target.h / original.h));
+      for (let ty = y0; ty < y1; ty++) for (let tx = x0; tx < x1; tx++) {
+        target.data.set(bitmap.data.subarray(sourceIndex, sourceIndex + 4), (ty * target.w + tx) * 4);
+      }
+    }
+    files[siblingIndex] = { ...files[siblingIndex], data: await encodePng(target) };
+  }
   await packStore.save({ ...pack, files });
 }
 

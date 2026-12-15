@@ -221,6 +221,79 @@ export function replaceColor(b, from, to, tolerance = 0, clip = null) {
   return n;
 }
 
+/** Replace a sampled RGB colour while preserving each matching pixel's alpha. */
+export function replaceRgbColor(b, from, to, tolerance = 0, clip = null) {
+  const d = b.data, r = clip ? clipRect(clip, b.w, b.h) : { x: 0, y: 0, w: b.w, h: b.h };
+  if (!r) return 0;
+  const threshold = Math.max(0, tolerance | 0);
+  let changed = 0;
+  for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+    const i = (y * b.w + x) * 4;
+    if (!d[i + 3] || Math.abs(d[i] - from[0]) > threshold
+      || Math.abs(d[i + 1] - from[1]) > threshold || Math.abs(d[i + 2] - from[2]) > threshold) continue;
+    if (d[i] === to[0] && d[i + 1] === to[1] && d[i + 2] === to[2]) continue;
+    d[i] = to[0]; d[i + 1] = to[1]; d[i + 2] = to[2];
+    changed++;
+  }
+  return changed;
+}
+
+/** Apply ordered RGB replacement rules in one pass, preserving each matching pixel's alpha. */
+export function replaceRgbColors(b, rules) {
+  const d = b.data;
+  const exact = new Map(), fuzzy = [];
+  rules.forEach((rule, order) => {
+    const tolerance = Math.max(0, rule.tolerance | 0);
+    if (tolerance) {
+      fuzzy.push({ ...rule, tolerance, order });
+      return;
+    }
+    const key = (rule.from[0] << 16) | (rule.from[1] << 8) | rule.from[2];
+    if (!exact.has(key)) exact.set(key, { ...rule, order });
+  });
+  let changed = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (!d[i + 3]) continue;
+    let match = exact.get((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+    for (const rule of fuzzy) {
+      if (match && rule.order >= match.order) break;
+      if (Math.abs(d[i] - rule.from[0]) <= rule.tolerance
+        && Math.abs(d[i + 1] - rule.from[1]) <= rule.tolerance
+        && Math.abs(d[i + 2] - rule.from[2]) <= rule.tolerance) {
+        match = rule;
+        break;
+      }
+    }
+    if (match) {
+      if (d[i] !== match.to[0] || d[i + 1] !== match.to[1] || d[i + 2] !== match.to[2]) {
+        d[i] = match.to[0]; d[i + 1] = match.to[1]; d[i + 2] = match.to[2];
+        changed++;
+      }
+    }
+  }
+  return changed;
+}
+
+/** Scale RGB brightness from 0 to 200 percent, without changing alpha. */
+export function adjustBrightness(b, percent, clip = null) {
+  const d = b.data, r = clip ? clipRect(clip, b.w, b.h) : { x: 0, y: 0, w: b.w, h: b.h };
+  if (!r) return 0;
+  const scale = clamp(Number(percent), 0, 200) / 100;
+  let changed = 0;
+  for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+    const i = (y * b.w + x) * 4;
+    if (!d[i + 3]) continue;
+    let pixelChanged = false;
+    for (let channel = 0; channel < 3; channel++) {
+      const next = Math.round(d[i + channel] * scale);
+      if (next !== d[i + channel]) pixelChanged = true;
+      d[i + channel] = next;
+    }
+    if (pixelChanged) changed++;
+  }
+  return changed;
+}
+
 /** Hue shift (degrees), saturation and lightness (-100..100 %). Alpha is never touched. */
 export function adjustHsl(b, { hue = 0, sat = 0, light = 0 }, clip = null) {
   const d = b.data;

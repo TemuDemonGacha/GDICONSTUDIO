@@ -98,6 +98,40 @@ const rc = B.createBitmap(3, 1); B.setPixel(rc, 0, 0, R); B.setPixel(rc, 1, 0, [
 assert.equal(B.replaceColor(rc, R, [0, 0, 255, 255], 10), 2);
 assert.deepEqual(B.getPixel(rc, 2, 0), G);
 assert.equal(B.replaceColor(rc, G, [1, 1, 1, 255], 0, { x: 0, y: 0, w: 2, h: 1 }), 0);   // restricted to a selection
+const alphaRecolour = B.createBitmap(3, 1);
+B.setPixel(alphaRecolour, 0, 0, [90, 40, 20, 255]);
+B.setPixel(alphaRecolour, 1, 0, [92, 42, 18, 96]);
+B.setPixel(alphaRecolour, 2, 0, [0, 0, 0, 0]);
+assert.equal(B.replaceRgbColor(alphaRecolour, [90, 40, 20], [5, 120, 210], 2), 2);
+assert.deepEqual(B.getPixel(alphaRecolour, 0, 0), [5, 120, 210, 255]);
+assert.deepEqual(B.getPixel(alphaRecolour, 1, 0), [5, 120, 210, 96]);
+assert.deepEqual(B.getPixel(alphaRecolour, 2, 0), [0, 0, 0, 0]);
+const mapped = B.createBitmap(4, 1);
+B.setPixel(mapped, 0, 0, [255, 0, 0, 128]);
+B.setPixel(mapped, 1, 0, [0, 255, 0, 255]);
+B.setPixel(mapped, 2, 0, [0, 0, 0, 0]);
+B.setPixel(mapped, 3, 0, [0, 0, 255, 255]);
+assert.equal(B.replaceRgbColors(mapped, [
+  { from: [255, 0, 0], to: [0, 255, 0] },
+  { from: [0, 255, 0], to: [0, 0, 255] },
+]), 2);
+assert.deepEqual(B.getPixel(mapped, 0, 0), [0, 255, 0, 128]);
+assert.deepEqual(B.getPixel(mapped, 1, 0), [0, 0, 255, 255]);
+assert.deepEqual(B.getPixel(mapped, 2, 0), [0, 0, 0, 0]);
+assert.deepEqual(B.getPixel(mapped, 3, 0), [0, 0, 255, 255]);
+const orderedMap = B.createBitmap(2, 1);
+B.setPixel(orderedMap, 0, 0, [10, 0, 0, 255]);
+B.setPixel(orderedMap, 1, 0, [20, 0, 0, 255]);
+B.replaceRgbColors(orderedMap, [
+  { from: [9, 0, 0], to: [0, 0, 255], tolerance: 2 },
+  { from: [10, 0, 0], to: [0, 255, 0] },
+  { from: [20, 0, 0], to: [255, 0, 0] },
+]);
+assert.deepEqual(B.getPixel(orderedMap, 0, 0), [0, 0, 255, 255]);
+assert.deepEqual(B.getPixel(orderedMap, 1, 0), [255, 0, 0, 255]);
+assert.equal(B.adjustBrightness(alphaRecolour, 50), 2);
+assert.deepEqual(B.getPixel(alphaRecolour, 0, 0), [3, 60, 105, 255]);
+assert.deepEqual(B.getPixel(alphaRecolour, 1, 0), [3, 60, 105, 96]);
 const hue = B.createBitmap(2, 1); B.setPixel(hue, 0, 0, R);
 B.adjustHsl(hue, { hue: 120 }); assert.deepEqual(B.getPixel(hue, 0, 0), G);
 assert.equal(B.getPixel(hue, 1, 0)[3], 0);                                     // transparency untouched
