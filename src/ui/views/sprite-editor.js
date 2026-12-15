@@ -32,6 +32,7 @@ export function spriteEditorView({ spriteStore, packStore, args, open }) {
     alpha = Number(e.target.value);
     hexInput.value = toHex([...(parseHex(color).slice(0, 3)), alpha], true);
   } });
+  const packPalette = h('div', { class: 'parts sprite-pack-palette', role: 'group', 'aria-label': 'Texture Pack colour palette', hidden: true });
   const undoButton = h('button', { class: 'btn', onclick: () => historyStep('undo') }, 'Undo');
   const redoButton = h('button', { class: 'btn', onclick: () => historyStep('redo') }, 'Redo');
   const nameInput = h('input', { type: 'text', maxlength: 80, 'aria-label': 'Sprite name' });
@@ -284,6 +285,7 @@ export function spriteEditorView({ spriteStore, packStore, args, open }) {
     h('div', { class: 'parts sprite-colours' }, h('label', {}, 'Colour', colorInput), hexInput, rgbInputs,
       h('label', {}, 'Opacity', alphaInput),
       h('label', { class: 'size' }, 'Brush size', h('input', { type: 'range', min: 1, max: 64, value: size, oninput: (e) => { size = Number(e.target.value); } }))),
+    packPalette,
     h('div', { class: 'parts', role: 'group', 'aria-label': 'Canvas controls' },
       h('button', { class: 'btn', onclick: () => { viewport = zoomAt(viewport, 0.8, area.clientWidth / 2, area.clientHeight / 2); redraw(); } }, '−'),
       zoomLabel,
@@ -301,6 +303,20 @@ export function spriteEditorView({ spriteStore, packStore, args, open }) {
       if (meta.source?.kind === 'texture-pack-frame' || meta.source?.kind === 'texture-pack-atlas') {
         backLink.href = `#/pack/${meta.source.packId}`;
         backLink.textContent = 'Back to Texture Pack';
+        const pack = await packStore.load(meta.source.packId);
+        packPalette.hidden = false;
+        if (pack?.palette?.length) {
+          packPalette.replaceChildren(h('strong', {}, 'Pack colours'),
+            ...pack.palette.map((entry) => h('button', {
+              class: 'chip pack-palette-chip',
+              style: `background:${entry.hex}`,
+              title: `${entry.name} · ${entry.hex}`,
+              'aria-label': `Use ${entry.name} (${entry.hex})`,
+              onclick: () => { alpha = 255; alphaInput.value = '255'; setColor(entry.hex); },
+            }, entry.name)));
+        } else {
+          packPalette.replaceChildren(h('span', { class: 'note' }, 'No saved colours yet. Add them in the Texture Pack settings.'));
+        }
       }
       if (meta.source?.kind === 'texture-pack-atlas') saveButton.textContent = 'Save spritesheet';
       fit();

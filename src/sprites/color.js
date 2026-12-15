@@ -1,4 +1,4 @@
-// Colour maths shared by the sprite editor and the (coming) texture-pack colour tools. No DOM.
+// Colour maths shared by the sprite editor and Texture Pack palette controls. No DOM.
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 /** '#rgb', '#rgba', '#rrggbb', '#rrggbbaa' (the # is optional) -> [r,g,b,a], or null. */

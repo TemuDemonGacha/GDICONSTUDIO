@@ -19,7 +19,8 @@ a new Texture Loader pack. Editing an atlas frame writes its pixels back to each
 resolution while keeping the original PLIST geometry and untouched files. The full PNG
 spritesheets can also be opened in the pixel editor and saved back to the pack; the editor keeps
 sheet dimensions fixed so the PLIST remains compatible. Export rebuilds a compatible ZIP with the
-edited PNGs and original pack metadata.
+edited PNGs and original pack metadata. Each pack also has a saved custom colour palette with
+named HEX/RGB entries; those colours are available as paint swatches while editing its sprites.
 
 Icons come from Supernova3339/gavatar (labelled 2.2; patch number not stated).
 Game assets are copyright RobTop Games and are fetched by the visitor's browser, not stored in this repo.

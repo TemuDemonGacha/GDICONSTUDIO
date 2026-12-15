@@ -140,6 +140,16 @@ input[type=color] { width:52px; padding:4px; }
 .pack-details input { min-width:180px; }
 .pack-add input[type=text] { flex:1 1 220px; min-width:0; }
 .pack-frames .sprite-row { border-bottom-color:var(--line); }
+.pack-palette { display:grid; gap:10px; }
+.pack-palette-add, .pack-palette-row, .pack-palette-color { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.pack-palette-add > input[type=text], .pack-palette-row > input[type=text] { min-width:120px; }
+.pack-palette-color > input[type=text] { width:110px; font-family:monospace; }
+.pack-palette-color input[type=color] { width:48px; }
+.pack-palette-row { padding:8px 0; border-bottom:1px solid var(--line); }
+.pack-palette-row > input[type=text] { width:130px; }
+.pack-palette-color .pack-rgb-channel input[type=number] { width:64px; }
+.pack-palette-chip { width:auto; min-width:48px; height:auto; min-height:36px; padding:6px 10px; color:#fff; text-shadow:0 1px 3px #000; }
+.sprite-pack-palette { padding:8px; border:1px solid var(--line); border-radius:8px; }
 @media (min-width:1100px) {
   .toolbar input { flex:1 1 0; }
   .editor { grid-template-columns:220px minmax(0,1fr) 260px; grid-template-areas:'bar bar bar' 'layers work details'; align-items:start; }

@@ -1,5 +1,6 @@
 import { parseSheetPlist } from '../assets/plist.js';
 import { createBitmap } from '../sprites/bitmap.js';
+import { parseHex, toHex } from '../sprites/color.js';
 import { decodePng, encodePng } from '../sprites/png.js';
 import { plistText } from './sheet.js';
 
@@ -91,6 +92,24 @@ export function packAtlases(pack) {
     }
   }
   return [...atlases.values()];
+}
+
+export async function savePackPalette(packStore, packId, colors) {
+  const pack = await packStore.load(packId);
+  if (!pack) throw new Error('This Texture Pack is not saved in this browser.');
+  if (!Array.isArray(colors)) throw new Error('Texture Pack colours must be a list.');
+  const names = new Set();
+  const palette = colors.map((entry) => {
+    const name = String(entry?.name || '').trim().slice(0, 40);
+    const parsed = parseHex(entry?.hex || '');
+    if (!name || !parsed) {
+      throw new Error('Each palette colour needs a name and a valid HEX value.');
+    }
+    if (names.has(name.toLowerCase())) throw new Error(`The palette already contains "${name}".`);
+    names.add(name.toLowerCase());
+    return { name, hex: toHex(parsed, false) };
+  });
+  return packStore.save({ ...pack, palette });
 }
 
 export function extractFrame(atlas, variant) {

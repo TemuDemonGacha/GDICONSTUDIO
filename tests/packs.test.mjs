@@ -8,7 +8,7 @@ import { plistText } from '../src/ui/sheet.js';
 import { crc32, makeZip, readZip } from '../src/ui/zip.js';
 import {
   addPngFrame, createPackFiles, extractFrame, inspectTexturePack, openPackAtlas,
-  packAtlases, updatePackAtlas, updatePackFrame,
+  packAtlases, savePackPalette, updatePackAtlas, updatePackFrame,
 } from '../src/ui/texture-packs.js';
 
 function deflatedZip(name, data) {
@@ -92,6 +92,17 @@ const saved = await packs.save({
   files, frames: details.frames, atlases: details.atlases, root: '', manifestPath: 'pack.json',
 });
 assert.equal((await packs.list())[0].id, saved.meta.id);
+const customPalette = await savePackPalette(packs, saved.meta.id, [
+  { name: 'Ocean', hex: '#38a' }, { name: 'Sunset', hex: '#ff7043' },
+]);
+assert.deepEqual(customPalette.palette, [
+  { name: 'Ocean', hex: '#3388aa' }, { name: 'Sunset', hex: '#ff7043' },
+]);
+assert.deepEqual((await packs.load(saved.meta.id)).files.find((f) => f.name === 'pack.json').data, packJson);
+await assert.rejects(() => savePackPalette(packs, saved.meta.id, [
+  { name: 'Same', hex: '#123456' }, { name: 'same', hex: '#abcdef' },
+]), /already contains/);
+await assert.rejects(() => savePackPalette(packs, saved.meta.id, [{ name: 'Broken', hex: 'nope' }]), /valid HEX/);
 assert.deepEqual(packAtlases({ files, frames: details.frames }), [{
   atlasPath: sheetName, plistPath: plistName, width: 0, height: 0, frameCount: 1,
 }]);
@@ -130,6 +141,7 @@ const added = await addPngFrame(packs, saved.meta.id, 'new_sprite.png', original
 assert.equal(added.name, 'new_sprite.png');
 assert.equal(added.variants.length, 3);
 const withNewSprite = await packs.load(saved.meta.id);
+assert.deepEqual(withNewSprite.palette, customPalette.palette);
 const reindexed = inspectTexturePack(withNewSprite.files);
 const addedFrame = reindexed.frames.find((frame) => frame.name === 'new_sprite.png');
 assert.equal(addedFrame.variants.length, 3);

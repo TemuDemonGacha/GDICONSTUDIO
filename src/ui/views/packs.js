@@ -1,8 +1,55 @@
 import { h } from '../dom.js';
 import { makeZip, readZip } from '../zip.js';
-import { addPngFrame, createPackFiles, inspectTexturePack, openPackAtlas, openPackFrame, packAtlases } from '../texture-packs.js';
+import { parseHex, toHex } from '../../sprites/color.js';
+import {
+  addPngFrame, createPackFiles, inspectTexturePack, openPackAtlas, openPackFrame,
+  packAtlases, savePackPalette,
+} from '../texture-packs.js';
 
 const encoder = new TextEncoder();
+
+function colorInputs(label, initial, onCommit) {
+  let value = initial;
+  const picker = h('input', { type: 'color', value, 'aria-label': `${label} colour picker` });
+  const hex = h('input', { type: 'text', value, maxlength: 9, 'aria-label': `${label} HEX colour` });
+  const rgb = ['R', 'G', 'B'].map((channel, i) => h('label', { class: 'pack-rgb-channel' }, channel,
+    h('input', { type: 'number', min: 0, max: 255, value: parseHex(value)[i],
+      'aria-label': `${label} ${channel} value` })));
+  const fields = rgb.map((field) => field.lastChild);
+  function sync(next, commit = false) {
+    const parsed = parseHex(next);
+    if (!parsed) {
+      picker.value = value;
+      hex.value = value;
+      fields.forEach((field, i) => { field.value = String(parseHex(value)[i]); });
+      return;
+    }
+    value = toHex(parsed, false);
+    picker.value = value;
+    hex.value = value;
+    fields.forEach((field, i) => { field.value = String(parsed[i]); });
+    if (commit) onCommit(value);
+  }
+  picker.oninput = () => sync(picker.value);
+  picker.onchange = () => onCommit(value);
+  hex.onchange = () => sync(hex.value, true);
+  fields.forEach((field, i) => {
+    field.onchange = () => {
+      const channel = Number(field.value);
+      if (!field.value || !Number.isInteger(channel) || channel < 0 || channel > 255) {
+        sync(value);
+        return;
+      }
+      const parsed = parseHex(value);
+      parsed[i] = channel;
+      sync(toHex(parsed, false), true);
+    };
+  });
+  return {
+    element: h('div', { class: 'pack-palette-color' }, picker, hex, rgb),
+    get value() { return value; },
+  };
+}
 
 export function packsView({ packStore, spriteStore, open }) {
   const status = h('p', { class: 'note', 'aria-live': 'polite' }, 'Loading Texture Packs…');
@@ -113,6 +160,7 @@ export function packsView({ packStore, spriteStore, open }) {
 
 export function packView({ packStore, spriteStore, args, open }) {
   let pack = null, shown = 0, filterText = '';
+  let palette = [], savedPalette = [], paletteSaveQueue = Promise.resolve(), paletteRevision = 0;
   const PAGE = 80;
   const status = h('p', { class: 'note', 'aria-live': 'polite' }, 'Loading Texture Pack…');
   const name = h('input', { type: 'text', maxlength: 60, 'aria-label': 'Texture Pack name' });
@@ -122,9 +170,70 @@ export function packView({ packStore, spriteStore, args, open }) {
     oninput: (event) => { filterText = event.target.value.trim().toLowerCase(); shown = 0; renderFrames(); } });
   const list = h('ul', { class: 'sprite-list pack-frames', 'aria-label': 'Texture Pack sprite frames' });
   const atlasList = h('ul', { class: 'sprite-list pack-atlases', 'aria-label': 'Texture Pack spritesheets' });
+  const paletteList = h('ul', { class: 'pack-palette-list', 'aria-label': 'Custom Texture Pack colours' });
   const more = h('button', { class: 'btn', onclick: () => { shown += PAGE; renderFrames(); } }, 'Show more');
   const frameName = h('input', { type: 'text', maxlength: 120, placeholder: 'player_01_001.png', 'aria-label': 'Sprite frame filename' });
   const pngFile = h('input', { type: 'file', accept: 'image/png,.png', 'aria-label': 'PNG sprite to add', onchange: addFrame });
+  const newColorName = h('input', { type: 'text', maxlength: 40, placeholder: 'Ocean blue', 'aria-label': 'New palette colour name' });
+  const newColorFields = colorInputs('New palette colour', '#35a7ff', () => {});
+
+  function persistPalette(next) {
+    const revision = ++paletteRevision;
+    const snapshot = next.map((entry) => ({ ...entry }));
+    palette = snapshot;
+    pack = { ...pack, palette: snapshot };
+    paletteSaveQueue = paletteSaveQueue.catch(() => {}).then(async () => {
+      try {
+        const saved = await savePackPalette(packStore, pack.meta.id, snapshot);
+        savedPalette = saved.palette;
+        if (revision === paletteRevision) {
+          pack = saved;
+          status.textContent = 'Custom Texture Pack colours saved.';
+        }
+      } catch (error) {
+        if (revision === paletteRevision) {
+          palette = savedPalette;
+          pack = { ...pack, palette: savedPalette };
+          renderPalette();
+        }
+        status.textContent = `Could not save palette: ${error.message}`;
+      }
+    });
+    return paletteSaveQueue;
+  }
+
+  function renderPalette() {
+    paletteList.replaceChildren(...palette.map((entry, index) => h('li', { class: 'pack-palette-row' },
+      h('input', { type: 'text', value: entry.name, maxlength: 40, 'aria-label': `Name for ${entry.name}`,
+        onchange: (event) => {
+          const next = [...palette];
+          next[index] = { ...entry, name: event.target.value.trim() };
+          persistPalette(next);
+        } }),
+      colorInputs(entry.name, entry.hex, (hex) => {
+        const next = [...palette];
+        next[index] = { ...entry, hex };
+        persistPalette(next);
+      }).element,
+      h('button', { class: 'btn quiet', 'aria-label': `Remove ${entry.name}`, onclick: () => {
+        persistPalette(palette.filter((_, i) => i !== index));
+        renderPalette();
+      } }, 'Remove'))));
+    if (!palette.length) paletteList.replaceChildren(h('li', { class: 'empty' }, 'Add custom colours for this pack. They will be available in the sprite editor.'));
+  }
+
+  async function addPaletteColor() {
+    const colorName = newColorName.value.trim();
+    if (!colorName) { status.textContent = 'Enter a name for this colour.'; return; }
+    if (palette.some((entry) => entry.name.toLowerCase() === colorName.toLowerCase())) {
+      status.textContent = `The palette already contains "${colorName}".`;
+      return;
+    }
+    if (!parseHex(newColorFields.value)) { status.textContent = 'Enter a valid HEX or RGB colour.'; return; }
+    await persistPalette([...palette, { name: colorName.slice(0, 40), hex: newColorFields.value }]);
+    newColorName.value = '';
+    renderPalette();
+  }
 
   function filteredFrames() {
     return (pack?.frames || []).filter((frame) => frame.name.toLowerCase().includes(filterText));
@@ -232,6 +341,8 @@ export function packView({ packStore, spriteStore, args, open }) {
     try {
       pack = await packStore.load(args[0]);
       if (!pack) throw new Error('This Texture Pack project is not saved in this browser.');
+      palette = (pack.palette || []).map((entry) => ({ ...entry }));
+      savedPalette = palette;
       name.value = pack.meta.name;
       packId.value = pack.meta.packId;
       author.value = pack.meta.author;
@@ -240,6 +351,7 @@ export function packView({ packStore, spriteStore, args, open }) {
       author.onchange = saveManifest;
       renderAtlases();
       renderFrames();
+      renderPalette();
       status.textContent = `${pack.meta.frameCount} sprites · ${pack.files.length} files in the pack.`;
       if (pack.meta.warnings?.length) status.textContent += ` ${pack.meta.warnings.length} plist/atlas warning(s).`;
     } catch (error) {
@@ -255,6 +367,12 @@ export function packView({ packStore, spriteStore, args, open }) {
   const addForm = h('section', { class: 'panel' }, h('h2', {}, 'Add a PNG sprite'),
     h('div', { class: 'pack-add' }, frameName, pngFile));
   const atlasSection = h('section', { class: 'panel' }, h('h2', {}, 'Spritesheets'), atlasList);
+  const paletteSection = h('section', { class: 'panel pack-palette' },
+    h('h2', {}, 'Custom colours'),
+    h('p', { class: 'note' }, 'Create your own named HEX/RGB colours. Select them in the sprite editor to paint and save them into this Texture Pack.'),
+    h('div', { class: 'pack-palette-add' }, newColorName, newColorFields.element,
+      h('button', { class: 'btn', onclick: addPaletteColor }, 'Add colour')),
+    paletteList);
   const frameSection = h('section', { class: 'panel' },
     h('h2', {}, 'Sprites'), h('div', { class: 'jump' }, h('label', { for: 'pack-filter' }, 'Filter'), filter),
     list, more);
@@ -262,5 +380,5 @@ export function packView({ packStore, spriteStore, args, open }) {
   load();
   return h('div', { class: 'view packs' },
     h('header', { class: 'toolbar' }, h('h1', {}, 'Texture Pack'), exportButton, h('a', { class: 'btn', href: '#/packs' }, 'All packs')),
-    details, addForm, atlasSection, frameSection, status);
+    details, addForm, paletteSection, atlasSection, frameSection, status);
 }
